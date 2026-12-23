@@ -200,6 +200,9 @@ function SidePanel() {
         <input value={backend} onChange={(e) => setBackend(e.target.value)} />
       </label>
       <p className="meta">
+        Default coach: https://unify-call-coach.apps.grok.bot. Lead name, contact id, and call lines go only to this URL.
+      </p>
+      <p className="meta">
         {contact.name || "No Follow Up Boss lead detected"} {contact.contactId ? `· #${contact.contactId}` : ""}
         <br />
         {contact.phone} {contact.email}

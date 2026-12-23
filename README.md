@@ -30,6 +30,8 @@ npm run build -w apps/extension
 
 Load unpacked `apps/extension/dist` in Chrome, open Follow Up Boss, and dock the side panel.
 
+The published coach for this app is [https://unify-call-coach.apps.grok.bot](https://unify-call-coach.apps.grok.bot). The side panel uses that address by default, and the Backend URL field can point it at a local server instead. When coaching is active, the panel sends the open Follow Up Boss contact name and id, plus the recognized call lines, to that same coach so it can return the advice card. It does not send those details anywhere else.
+
 ## Tests
 
 ```bash

@@ -609,8 +609,9 @@ function ClientsTab() {
       </ol>
       <p>
         After loading it, open a Follow Up Boss contact. The side panel reads that lead from the page, then Activate Call
-        Coaching starts listening and shows the advice. The backend URL defaults to the live coach and can be changed in
-        the panel. Pennsylvania leads still need the red consent confirmation first.
+        Coaching starts listening and shows the advice. The backend URL defaults to this published coach,
+        https://unify-call-coach.apps.grok.bot, and can be changed in the panel. Lead name, contact id, and call lines go
+        only to that coach. Pennsylvania leads still need the red consent confirmation first.
       </p>
       <h2>Mobile and Twilio readiness</h2>
       <p>
