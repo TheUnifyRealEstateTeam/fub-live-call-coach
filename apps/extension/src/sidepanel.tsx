@@ -4,9 +4,20 @@ import type { CoachingCard, ConsentStatus, DemoScenario, ServerMessage, Transcri
 import "./sidepanel.css";
 
 function SidePanel() {
-  const [backend, setBackend] = useState("http://127.0.0.1:8787");
+  const [backend, setBackend] = useState("https://unify-call-coach.apps.grok.bot");
   const [state, setState] = useState<UsState>("NJ");
-  const [contact, setContact] = useState({ contactId: "", name: "", url: "" });
+  const [contact, setContact] = useState({
+    contactId: "",
+    name: "",
+    url: "",
+    phone: "",
+    email: "",
+    stage: "",
+    source: "",
+    address: "",
+    state: "" as "" | UsState,
+    tags: [] as string[],
+  });
   const [consent, setConsent] = useState<ConsentStatus | null>(null);
   const [acked, setAcked] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -29,7 +40,15 @@ function SidePanel() {
           contactId: message.contactId ?? "",
           name: message.name ?? "",
           url: message.url ?? "",
+          phone: message.phone ?? "",
+          email: message.email ?? "",
+          stage: message.stage ?? "",
+          source: message.source ?? "",
+          address: message.address ?? "",
+          state: message.state === "PA" || message.state === "NJ" ? message.state : "",
+          tags: Array.isArray(message.tags) ? message.tags : [],
         });
+        if (message.state === "PA" || message.state === "NJ") setState(message.state);
       }
     });
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
@@ -40,21 +59,21 @@ function SidePanel() {
   }, []);
 
   useEffect(() => {
-    fetch(`${backend}/api/consent/${state}`)
+    fetch(`${backend}/api/consent/${state}`, { credentials: "include" })
       .then((r) => r.json())
       .then((data: ConsentStatus) => {
         setConsent(data);
         setAcked(state === "NJ");
       })
       .catch(() => setError("Cannot reach backend. Start the Unify server first."));
-    fetch(`${backend}/api/demo-scripts`)
+    fetch(`${backend}/api/demo-scripts`, { credentials: "include" })
       .then((r) => r.json())
       .then(setDemos)
       .catch(() => undefined);
   }, [backend, state]);
 
   function connect(): Promise<WebSocket> {
-    const wsUrl = backend.replace("http", "ws") + "/ws";
+    const wsUrl = backend.replace(/^http/, "ws") + "/ws";
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(wsUrl);
       socketRef.current = socket;
@@ -84,7 +103,13 @@ function SidePanel() {
     setLines([]);
     setCard(null);
     chrome.storage.local.set({ backendUrl: backend });
-    const socket = await connect();
+    let socket: WebSocket;
+    try {
+      socket = await connect();
+    } catch {
+      setError("Could not reach the coaching server. Check the backend URL and that you are signed in.");
+      throw new Error("connect failed");
+    }
     socket.send(
       JSON.stringify({
         type: "session.start",
@@ -136,8 +161,14 @@ function SidePanel() {
       setError("Pennsylvania consent is required before tab or mic capture.");
       return;
     }
-    await start("tab-capture");
-    chrome.runtime.sendMessage({ type: "capture.start", backendUrl: backend });
+    try {
+      await start("tab-capture");
+    } catch {
+      return;
+    }
+    chrome.runtime.sendMessage({ type: "capture.start", backendUrl: backend }, (result) => {
+      if (!result?.ok) setError("Tab audio was not available. Listening on the microphone only.");
+    });
     const Ctor = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!Ctor) return;
     const recognition = new Ctor();
@@ -169,9 +200,19 @@ function SidePanel() {
         <input value={backend} onChange={(e) => setBackend(e.target.value)} />
       </label>
       <p className="meta">
-        Contact {contact.contactId || "—"} {contact.name} <br />
+        {contact.name || "No Follow Up Boss lead detected"} {contact.contactId ? `· #${contact.contactId}` : ""}
+        <br />
+        {contact.phone} {contact.email}
+        <br />
+        {contact.state || state} · {contact.source || "Source unknown"} · {contact.stage || "Stage unknown"}
+        <br />
+        {contact.address}
+        <br />
+        {(contact.tags ?? []).join(" · ")}
+        <br />
         {contact.url || "Open a Follow Up Boss person page"}
       </p>
+      <button onClick={() => void startCapture()}>Activate Call Coaching</button>
       <label>
         State
         <select value={state} onChange={(e) => setState(e.target.value as UsState)}>

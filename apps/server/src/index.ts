@@ -1,16 +1,19 @@
 import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import { WebSocketServer } from "ws";
-import { WS_PATH, isClientType } from "@unify/shared";
+import { WS_PATH, isClientType, type ClientMessage } from "@unify/shared";
 import { getConsentStatus } from "./consent.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
+import { HttpCoach } from "./httpCoach.js";
 import { PlaybookStore } from "./playbookStore.js";
 import { SessionHub } from "./sessionHub.js";
 import { requireViewer } from "./requireViewer.js";
 import { parsePlaybookInput } from "./validate.js";
+import { zipDirectory } from "./zipDir.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -19,6 +22,7 @@ export async function createApp(store = new PlaybookStore()) {
   await store.load();
   const app = express();
   const hub = new SessionHub(store);
+  const httpCoach = new HttpCoach(hub);
 
   app.use(cors());
   app.use(express.json({ limit: "1mb" }));
@@ -28,7 +32,6 @@ export async function createApp(store = new PlaybookStore()) {
       ok: true,
       service: "unify-live-call-coach",
       optionalKeys: {
-        fub: Boolean(process.env.FUB_API_KEY),
         deepgram: Boolean(process.env.DEEPGRAM_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
@@ -114,12 +117,60 @@ export async function createApp(store = new PlaybookStore()) {
   app.get("/api/fub/people/:id", (_req, res) => {
     res.status(404).json({
       available: false,
-      reason: "Follow Up Boss contact lookup is not exposed by this coach.",
+      reason: "Follow Up Boss contact lookup is not used. The side panel reads the open contact page.",
     });
   });
 
+  app.post("/api/coach/start", (req, res) => {
+    try {
+      const body = req.body as ClientMessage;
+      if (!body || body.type !== "session.start") {
+        res.status(400).json({ error: "session.start is required" });
+        return;
+      }
+      res.json(httpCoach.start(body));
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Could not start coaching" });
+    }
+  });
+
+  app.post("/api/coach/:sessionId/message", (req, res) => {
+    try {
+      const events = httpCoach.dispatch(req.params.sessionId, req.body as ClientMessage);
+      res.json({ events });
+    } catch (error) {
+      res.status(404).json({ error: error instanceof Error ? error.message : "Unknown coaching session" });
+    }
+  });
+
+  app.get("/api/coach/:sessionId/events", (req, res) => {
+    const after = Number(req.query.after ?? 0);
+    if (req.headers.accept?.includes("text/event-stream")) {
+      httpCoach.attach(req.params.sessionId, res);
+      return;
+    }
+    res.json({ events: httpCoach.eventsSince(req.params.sessionId, Number.isFinite(after) ? after : 0) });
+  });
+
+  app.get("/api/extension/download", (_req, res) => {
+    const dist = [
+      path.resolve(here, "../../extension/dist"),
+      path.resolve(process.cwd(), "apps/extension/dist"),
+    ].find((candidate) => existsSync(path.join(candidate, "manifest.json")));
+    if (!dist) {
+      res.status(404).json({ error: "Extension build is not available yet." });
+      return;
+    }
+    const zip = zipDirectory(dist);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", 'attachment; filename="unify-fub-call-coach-extension.zip"');
+    res.send(zip);
+  });
+
   const webDist = path.resolve(here, "../../web/dist");
+  const publicDist = path.resolve(here, "../../../public");
   app.use(express.static(webDist));
+  app.use(express.static(publicDist));
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api") || req.path.startsWith("/health") || req.path.startsWith("/ws")) {
       next();

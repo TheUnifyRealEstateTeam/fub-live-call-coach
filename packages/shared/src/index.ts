@@ -127,6 +127,11 @@ export interface DemoScenario {
   state: UsState;
   contactName: string;
   town: string;
+  phone: string;
+  email: string;
+  source: string;
+  stage: string;
+  tags: string[];
   summary: string;
   expectedCards: string[];
   utterances: DemoUtterance[];

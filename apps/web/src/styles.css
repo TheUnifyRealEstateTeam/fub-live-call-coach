@@ -61,6 +61,15 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color:
 .error { color: #ff8b9a; }
 .docs code { color: var(--gold); }
 .checklist { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.workbench { display: grid; grid-template-columns: 340px 1fr; gap: 14px; }
+.lead-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lead-meta dt { color: var(--muted); font-size: 12px; }
+.lead-meta dd { margin: 0; }
+.tags, .call-bar { color: var(--gold); }
+.call-bar { display: flex; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 10px 0; }
+.quick, .typed { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.typed input { flex: 1; min-width: 180px; }
+.download { display: inline-block; background: var(--gold); color: #1a1204; font-weight: 700; padding: 10px 12px; border-radius: 10px; text-decoration: none; }
 .ok {
   background: #0d2a1c;
   border: 1px solid #3dd68c;
@@ -69,7 +78,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color:
 }
 
 @media (max-width: 800px) {
-  .topbar, .split, .playbooks { display: flex; flex-direction: column; }
+  .topbar, .split, .playbooks, .workbench { display: flex; flex-direction: column; }
   h1 { font-size: 28px; }
   .app { padding: 12px; }
   .transcript { min-height: 220px; }

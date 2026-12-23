@@ -17,7 +17,8 @@
   "host_permissions": [
     "https://*.followupboss.com/*",
     "http://127.0.0.1:8787/*",
-    "http://localhost:8787/*"
+    "http://localhost:8787/*",
+    "https://unify-call-coach.apps.grok.bot/*"
   ],
   "content_scripts": [
     {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Workbench } from "./Workbench";
 import type {
   CoachingCard,
   ConsentStatus,
@@ -53,7 +54,7 @@ export function App() {
           </button>
         </nav>
       </header>
-      {tab === "coach" && <LiveCoach />}
+      {tab === "coach" && <Workbench />}
       {tab === "playbooks" && <PlaybookManager />}
       {tab === "clients" && <ClientsTab />}
     </div>
@@ -595,20 +596,22 @@ function ClientsTab() {
   return (
     <main className="panel docs">
       <h2>Chrome side panel</h2>
+      <p>
+        <a className="download" href="/api/extension/download">
+          Download Chrome Extension (.zip)
+        </a>
+      </p>
       <ol>
-        <li>
-          Run <code>npm run build -w apps/extension</code> so the unpacked build lands in <code>apps/extension/dist</code>.
-        </li>
-        <li>
-          Open Chrome → Extensions → enable Developer mode → Load unpacked → select <code>apps/extension/dist</code>.
-        </li>
-        <li>Open a Follow Up Boss person page. Click the Unify Call Coach icon to dock the side panel.</li>
-        <li>
-          Set the backend URL to this server (default <code>http://127.0.0.1:8787</code>) and connect. The extension uses
-          the same WebSocket protocol with <code>clientType: "chrome-extension"</code>.
-        </li>
-        <li>Use Demo Mode, mic capture, or tab capture. Pause, Mute, and Stop stay on the panel. PA leads still require the red consent banner.</li>
+        <li>Unzip the download.</li>
+        <li>Open <code>chrome://extensions</code>.</li>
+        <li>Turn Developer mode ON.</li>
+        <li>Click Load unpacked and choose the unzipped folder.</li>
       </ol>
+      <p>
+        After loading it, open a Follow Up Boss contact. The side panel reads that lead from the page, then Activate Call
+        Coaching starts listening and shows the advice. The backend URL defaults to the live coach and can be changed in
+        the panel. Pennsylvania leads still need the red consent confirmation first.
+      </p>
       <h2>Mobile and Twilio readiness</h2>
       <p>
         A React Native / iOS / Android client or Twilio Media Streams worker can join the same <code>/ws</code> protocol.
