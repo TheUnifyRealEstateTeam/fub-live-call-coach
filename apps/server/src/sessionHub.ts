@@ -14,6 +14,7 @@ import { evaluateUtterance } from "./coaching.js";
 import { getConsentStatus, requiresConsentAcknowledgement } from "./consent.js";
 import { getDemoScenario } from "./demoScripts.js";
 import type { PlaybookStore } from "./playbookStore.js";
+import { withLivePrompt } from "./livePrompt.js";
 import { clipText } from "./validate.js";
 
 type Send = (message: ServerMessage) => void;
@@ -213,7 +214,7 @@ export class SessionHub {
       noCount: session.noCount,
     });
     session.noCount = result.noCount;
-    session.send({ type: "coaching.card", card: result.card });
+    session.send({ type: "coaching.card", card: withLivePrompt(result.card) });
   }
 
   private controlDemo(sessionId: string, action: "play" | "pause" | "resume" | "stop" | "restart"): void {

@@ -9,6 +9,7 @@ import type {
   UsState,
 } from "@unify/shared";
 import { CoachClient } from "./coachClient";
+import { SayCard } from "./SayCard";
 
 const QUICK_LINES = [
   "I already have an agent",
@@ -285,6 +286,10 @@ export function Workbench() {
           </button>
           <button onClick={() => void stopCall()}>Stop</button>
         </div>
+        <p className="listen-status">
+          <span className={listening || status.includes("playing") || status.includes("active") ? "dot on" : "dot"} />
+          {listening || status.toLowerCase().includes("playing") ? "Listening..." : status}
+        </p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="quick">
           {QUICK_LINES.map((line) => (
@@ -305,47 +310,8 @@ export function Workbench() {
           <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Type what the lead said" />
           <button type="submit">Send line</button>
         </form>
-        <div className="split">
-          <div>
-            <h3>Live transcription</h3>
-            <div className="transcript">
-              {lines.length === 0 && <p className="muted">Activate coaching to start the transcript.</p>}
-              {lines.map((line) => (
-                <p key={line.id} className={`line ${line.speaker}`}>
-                  <span>{line.speaker}</span>
-                  {line.text}
-                </p>
-              ))}
-            </div>
-          </div>
-          <div>
-            <h3>Objection handling</h3>
-            {!card && <p className="muted">Advice for this lead appears here as soon as they speak.</p>}
-            {card && (
-              <article className={`coach-card ${card.kind}`}>
-                <p className="kicker">{card.detected}</p>
-                <h3>
-                  {card.frameworkName} · {card.frameworkStep}
-                </h3>
-                <ol>
-                  {card.responses.map((response) => (
-                    <li key={response}>{response}</li>
-                  ))}
-                </ol>
-                <p><strong>Follow-up:</strong> {card.followUpQuestion}</p>
-                <p className="tone">{card.tonalityCue}</p>
-                {card.complianceNote && <p className="compliance">{card.complianceNote}</p>}
-                {card.fubPrompt && <p className="fub">{card.fubPrompt}</p>}
-              </article>
-            )}
-          </div>
-        </div>
-        {checklist && (
-          <div className="checklist">
-            <h3>Post-call Follow Up Boss checklist</h3>
-            <p>{checklist.fubReminder}</p>
-          </div>
-        )}
+        <SayCard card={card} />
+        {checklist && <p className="hint">Log the call in Follow Up Boss.</p>}
       </section>
     </main>
   );

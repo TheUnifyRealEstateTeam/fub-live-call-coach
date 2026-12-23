@@ -248,32 +248,14 @@ function SidePanel() {
         <button onClick={() => control("stop")}>Stop</button>
         <button onClick={() => void startCapture()}>Capture tab + mic</button>
       </div>
-      <p className="meta">Status: {status}</p>
+      <p className="meta">{status === "playing" || status === "Listening..." ? "Listening..." : status}</p>
       {error && <p className="error">{error}</p>}
-      <h2>Transcript</h2>
-      {lines.map((line) => (
-        <p key={line.id}>
-          <strong>{line.speaker}:</strong> {line.text}
-        </p>
-      ))}
       {card && (
-        <article className="card">
-          <h2>{card.detected}</h2>
-          <p>
-            {card.frameworkName} · {card.frameworkStep}
-          </p>
-          <ol>
-            {card.responses.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ol>
-          <p>{card.followUpQuestion}</p>
-          <p>{card.tonalityCue}</p>
-          {card.complianceNote && <p>{card.complianceNote}</p>}
-          {card.fubPrompt && <p>{card.fubPrompt}</p>}
+        <article className={`say ${card.badge && card.badge !== "none" ? card.badge : ""}`}>
+          <p className="say-label">{card.shortLabel || card.detected}</p>
+          <p className="say-line">{card.sayLine || card.responses[0]}</p>
         </article>
       )}
-      <p className="meta">Session {sessionId ?? "not started"}</p>
     </div>
   );
 }

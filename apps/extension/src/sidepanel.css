@@ -11,3 +11,8 @@ input, select, button { font: inherit; border-radius: 8px; border: 1px solid #2a
 .card { background: #17304a; border-radius: 10px; padding: 10px; }
 .meta { color: #b7c3d4; font-size: 12px; }
 .error { color: #ff8b9a; }
+.say { background: #17304a; border-radius: 12px; padding: 12px; }
+.say.red { outline: 2px solid #ff5d73; }
+.say.amber { outline: 2px solid #e0b15a; }
+.say-label { color: #e0b15a; font-size: 12px; font-weight: 700; margin: 0 0 8px; }
+.say-line { font-size: 22px; line-height: 1.25; margin: 0; }

@@ -595,7 +595,9 @@ function PlaybookManager() {
 function ClientsTab() {
   return (
     <main className="panel docs">
-      <h2>Chrome side panel</h2>
+      <h2>Test inside Follow Up Boss</h2>
+      <h3>Chrome Side Panel</h3>
+      <p>Fastest right now. Works on any Follow Up Boss contact page.</p>
       <p>
         <a className="download" href="/api/extension/download">
           Download Chrome Extension (.zip)
@@ -612,6 +614,11 @@ function ClientsTab() {
         Coaching starts listening and shows the advice. The backend URL defaults to this published coach,
         https://unify-call-coach.apps.grok.bot, and can be changed in the panel. Lead name, contact id, and call lines go
         only to that coach. Pennsylvania leads still need the red consent confirmation first.
+      </p>
+      <h3>Native Follow Up Boss Embedded App</h3>
+      <p>
+        Register <code>https://unify-call-coach.apps.grok.bot/fub-panel</code> as a Follow Up Boss Embedded App. Open a
+        contact and the right-hand sidebar loads that panel with the lead already filled in.
       </p>
       <h2>Mobile and Twilio readiness</h2>
       <p>

@@ -91,6 +91,9 @@ export interface CoachingCard {
   fubPrompt?: string;
   playbookId?: string;
   createdAt: string;
+  sayLine?: string;
+  shortLabel?: string;
+  badge?: "red" | "amber" | "none";
 }
 
 export interface PostCallChecklist {
@@ -245,6 +248,8 @@ export type ServerMessage =
       message: string;
       code?: string;
     };
+
+export { parseFubPanelSearch, type FubLeadContext } from "./fubContext.js";
 
 export const PROTOCOL_VERSION = 1 as const;
 
