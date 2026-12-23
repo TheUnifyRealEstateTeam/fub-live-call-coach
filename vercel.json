@@ -1,3 +1,4 @@
 {
-  "framework": "express"
+  "framework": "express",
+  "outputDirectory": "public"
 }

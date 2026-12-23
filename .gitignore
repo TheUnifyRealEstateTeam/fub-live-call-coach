@@ -14,5 +14,4 @@ apps/extension/dist/
 packages/shared/dist/
 .vite/
 .pglite/
-public/
 *.tsbuildinfo
