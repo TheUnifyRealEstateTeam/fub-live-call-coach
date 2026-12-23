@@ -9,8 +9,10 @@
     "apps/web",
     "apps/extension"
   ],
+  "type": "module",
+  "main": "server.js",
   "scripts": {
-    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension && node scripts/migrate.mjs",
+    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension && node scripts/copy-public.mjs && node scripts/migrate.mjs",
     "start": "npm run start -w apps/server",
     "dev": "npm run dev -w apps/server",
     "typecheck": "npm run build -w packages/shared && npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web && npm run typecheck -w apps/extension",
@@ -21,6 +23,8 @@
     "node": ">=20"
   },
   "dependencies": {
-    "pg": "^8.13.1"
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "ws": "^8.18.0"
   }
 }

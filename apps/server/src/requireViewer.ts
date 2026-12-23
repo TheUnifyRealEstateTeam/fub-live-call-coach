@@ -7,9 +7,23 @@ type IdentityResult = { verified: boolean };
 let identityModule: Promise<{ getIdentity: (request: Request) => Promise<IdentityResult> }> | undefined;
 
 function loadIdentity() {
-  identityModule ??= import(
-    pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../cursor/identity.js")).href
-  ) as Promise<{ getIdentity: (request: Request) => Promise<IdentityResult> }>;
+  const candidates = [
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../cursor/identity.js"),
+    path.resolve(process.cwd(), "cursor/identity.js"),
+  ];
+  identityModule ??= (async () => {
+    let lastError: unknown;
+    for (const candidate of candidates) {
+      try {
+        return (await import(pathToFileURL(candidate).href)) as {
+          getIdentity: (request: Request) => Promise<IdentityResult>;
+        };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  })();
   return identityModule;
 }
 
