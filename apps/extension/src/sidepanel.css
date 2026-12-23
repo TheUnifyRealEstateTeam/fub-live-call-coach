@@ -1,0 +1,13 @@
+body { margin: 0; font-family: "Segoe UI", sans-serif; background: #07111f; color: #f4f7fb; }
+.panel { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.brand { color: #e0b15a; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin: 0; }
+h1 { font-size: 20px; margin: 0; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #b7c3d4; }
+input, select, button { font: inherit; border-radius: 8px; border: 1px solid #2a415c; background: #102033; color: #f4f7fb; padding: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.banner { border-radius: 10px; padding: 8px; }
+.banner.danger { background: #5a1020; border: 2px solid #ff5d73; }
+.banner.info { background: #12324a; }
+.card { background: #17304a; border-radius: 10px; padding: 10px; }
+.meta { color: #b7c3d4; font-size: 12px; }
+.error { color: #ff8b9a; }

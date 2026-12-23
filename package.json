@@ -1,0 +1,23 @@
+{
+  "name": "fub-live-call-coach",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Unify Live Call Coach — web-first, mobile-ready real-time ISA coaching for Follow Up Boss",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web",
+    "apps/extension"
+  ],
+  "scripts": {
+    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension",
+    "start": "npm run start -w apps/server",
+    "dev": "npm run dev -w apps/server",
+    "typecheck": "npm run build -w packages/shared && npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web && npm run typecheck -w apps/extension",
+    "test": "npm run test -w apps/server",
+    "lint": "npm run typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/
+apps/server/data/playbooks.json
+apps/web/dist/
+apps/server/dist/
+apps/extension/dist/
+packages/shared/dist/
+.vite/
+*.tsbuildinfo

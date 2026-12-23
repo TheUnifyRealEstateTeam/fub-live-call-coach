@@ -1,2 +1,45 @@
-# fub-live-call-coach
-Unify Live Call Coach
+# Unify Live Call Coach
+
+Web-first, mobile-ready real-time ISA coaching for Sharif Hatab's Unify Real Estate Team, brokered by eXp Realty (NJ & PA).
+
+## What it does
+
+- Live Coach dashboard with NJ/PA consent, four Demo Mode scenarios, and Live Mic Mode
+- Deterministic coaching cards from APG frameworks, rewritten to Unify SOPs
+- Playbook Manager with JSON persistence
+- Chrome Manifest V3 side panel for Follow Up Boss
+- Shared WebSocket protocol for future mobile and Twilio clients
+
+## Run locally
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Health: `/health`.
+
+Demo Mode and Live Mic Mode work with **zero API keys**. Optional env vars only: `FUB_API_KEY`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
+
+## Chrome extension
+
+```bash
+npm run build -w apps/extension
+```
+
+Load unpacked `apps/extension/dist` in Chrome, open Follow Up Boss, and dock the side panel.
+
+## Tests
+
+```bash
+npm test
+npm run typecheck
+```
+
+## Compliance
+
+- DNC / stop / remove me: end politely and log Do Not Contact in FUB
+- Signed or listed: respect representation and exit
+- Never quote value, CMA, cash-offer comparisons, or commission
+- Public brand: Unify Real Estate Team, brokered by eXp Realty · (609) 757-9647
