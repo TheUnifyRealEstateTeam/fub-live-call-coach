@@ -461,6 +461,10 @@ function PlaybookManager() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    if (res.status === 401) {
+      setFeedback("Sign in to save playbooks.");
+      return;
+    }
     if (!res.ok) {
       setFeedback("Save failed.");
       return;

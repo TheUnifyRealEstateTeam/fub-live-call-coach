@@ -45,6 +45,23 @@ describe("request safety", () => {
     expect(body.person).toBeUndefined();
   });
 
+  it("requires sign-in before a playbook can be changed", async () => {
+    const previous = process.env.CURSOR_APP_ID;
+    process.env.CURSOR_APP_ID = "test-app";
+    try {
+      const port = await startServer();
+      const response = await fetch(`http://127.0.0.1:${port}/api/playbooks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Locked", kind: "script" }),
+      });
+      expect(response.status).toBe(401);
+    } finally {
+      if (previous == null) delete process.env.CURSOR_APP_ID;
+      else process.env.CURSOR_APP_ID = previous;
+    }
+  });
+
   it("survives a malformed websocket message", async () => {
     const port = await startServer();
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);

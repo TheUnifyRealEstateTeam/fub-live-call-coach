@@ -9,6 +9,7 @@ import { getConsentStatus } from "./consent.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
 import { PlaybookStore } from "./playbookStore.js";
 import { SessionHub } from "./sessionHub.js";
+import { requireViewer } from "./requireViewer.js";
 import { parsePlaybookInput } from "./validate.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -61,7 +62,7 @@ export async function createApp(store = new PlaybookStore()) {
     res.json(playbook);
   });
 
-  app.post("/api/playbooks", async (req, res) => {
+  app.post("/api/playbooks", requireViewer, async (req, res) => {
     const parsed = parsePlaybookInput(req.body, false);
     if (!parsed.ok) {
       res.status(400).json({ error: parsed.error });
@@ -79,7 +80,7 @@ export async function createApp(store = new PlaybookStore()) {
     }
   });
 
-  app.put("/api/playbooks/:id", async (req, res) => {
+  app.put("/api/playbooks/:id", requireViewer, async (req, res) => {
     const parsed = parsePlaybookInput(req.body ?? {}, true);
     if (!parsed.ok) {
       res.status(400).json({ error: parsed.error });
@@ -97,7 +98,7 @@ export async function createApp(store = new PlaybookStore()) {
     }
   });
 
-  app.delete("/api/playbooks/:id", async (req, res) => {
+  app.delete("/api/playbooks/:id", requireViewer, async (req, res) => {
     try {
       const ok = await store.remove(req.params.id);
       if (!ok) {
