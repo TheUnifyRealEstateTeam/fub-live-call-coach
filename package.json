@@ -10,7 +10,7 @@
     "apps/extension"
   ],
   "scripts": {
-    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension",
+    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension && node scripts/migrate.mjs",
     "start": "npm run start -w apps/server",
     "dev": "npm run dev -w apps/server",
     "typecheck": "npm run build -w packages/shared && npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web && npm run typecheck -w apps/extension",
@@ -19,5 +19,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
   }
 }

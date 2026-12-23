@@ -1,31 +1,36 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Playbook } from "@unify/shared";
+import { sql } from "./db.js";
 import { sanitizePlaybook } from "./guardrails.js";
 import { SEED_PLAYBOOKS } from "./seedPlaybooks.js";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-export function defaultStorePath(): string {
-  return process.env.PLAYBOOK_STORE_PATH || path.resolve(here, "../data/playbooks.json");
-}
 
 export class PlaybookStore {
   private playbooks: Playbook[] = [];
 
-  constructor(private readonly filePath = defaultStorePath()) {}
+  constructor(private readonly filePath?: string) {}
 
   async load(): Promise<Playbook[]> {
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw) as Playbook[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        this.playbooks = parsed.map(sanitizePlaybook);
-        return this.list();
+    if (this.filePath) {
+      try {
+        const raw = await readFile(this.filePath, "utf8");
+        const parsed = JSON.parse(raw) as Playbook[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          this.playbooks = parsed.map(sanitizePlaybook);
+          return this.list();
+        }
+      } catch {
+        // Seed on first run or unreadable store.
       }
-    } catch {
-      // Seed on first run or unreadable store.
+      this.playbooks = SEED_PLAYBOOKS.map(sanitizePlaybook);
+      await this.persist();
+      return this.list();
+    }
+
+    const rows = await sql<{ payload: Playbook }>("select payload from playbooks");
+    if (rows.length > 0) {
+      this.playbooks = rows.map((row) => sanitizePlaybook(row.payload));
+      return this.list();
     }
     this.playbooks = SEED_PLAYBOOKS.map(sanitizePlaybook);
     await this.persist();
@@ -87,7 +92,18 @@ export class PlaybookStore {
   }
 
   async persist(): Promise<void> {
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, JSON.stringify(this.playbooks, null, 2), "utf8");
+    if (this.filePath) {
+      await mkdir(path.dirname(this.filePath), { recursive: true });
+      await writeFile(this.filePath, JSON.stringify(this.playbooks, null, 2), "utf8");
+      return;
+    }
+
+    await sql("delete from playbooks");
+    for (const playbook of this.playbooks) {
+      await sql("insert into playbooks (id, payload, updated_at) values ($1, $2::jsonb, now())", [
+        playbook.id,
+        JSON.stringify(playbook),
+      ]);
+    }
   }
 }
