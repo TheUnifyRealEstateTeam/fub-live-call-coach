@@ -7,9 +7,9 @@ import { WebSocketServer } from "ws";
 import { WS_PATH, isClientType } from "@unify/shared";
 import { getConsentStatus } from "./consent.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
-import { lookupFubPerson } from "./optionalAi.js";
 import { PlaybookStore } from "./playbookStore.js";
 import { SessionHub } from "./sessionHub.js";
+import { parsePlaybookInput } from "./validate.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -62,42 +62,59 @@ export async function createApp(store = new PlaybookStore()) {
   });
 
   app.post("/api/playbooks", async (req, res) => {
-    if (!req.body?.name || !req.body?.kind) {
-      res.status(400).json({ error: "name and kind are required" });
+    const parsed = parsePlaybookInput(req.body, false);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
-    const created = await store.create(req.body);
-    res.status(201).json(created);
+    try {
+      const created = await store.create(parsed.value);
+      res.status(201).json(created);
+    } catch (error) {
+      if (error instanceof Error && error.message === "duplicate_playbook_id") {
+        res.status(409).json({ error: "A playbook with that id already exists" });
+        return;
+      }
+      res.status(500).json({ error: "Could not save playbook" });
+    }
   });
 
   app.put("/api/playbooks/:id", async (req, res) => {
-    const updated = await store.update(req.params.id, req.body ?? {});
-    if (!updated) {
-      res.status(404).json({ error: "Playbook not found" });
+    const parsed = parsePlaybookInput(req.body ?? {}, true);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
-    res.json(updated);
+    try {
+      const updated = await store.update(req.params.id, parsed.value);
+      if (!updated) {
+        res.status(404).json({ error: "Playbook not found" });
+        return;
+      }
+      res.json(updated);
+    } catch {
+      res.status(500).json({ error: "Could not save playbook" });
+    }
   });
 
   app.delete("/api/playbooks/:id", async (req, res) => {
-    const ok = await store.remove(req.params.id);
-    if (!ok) {
-      res.status(404).json({ error: "Playbook not found" });
-      return;
+    try {
+      const ok = await store.remove(req.params.id);
+      if (!ok) {
+        res.status(404).json({ error: "Playbook not found" });
+        return;
+      }
+      res.status(204).end();
+    } catch {
+      res.status(500).json({ error: "Could not delete playbook" });
     }
-    res.status(204).end();
   });
 
-  app.get("/api/fub/people/:id", async (req, res) => {
-    if (!process.env.FUB_API_KEY) {
-      res.json({
-        available: false,
-        reason: "FUB_API_KEY is not set. Contact lookup stays local to the dashboard.",
-      });
-      return;
-    }
-    const person = await lookupFubPerson(req.params.id);
-    res.json({ available: true, person });
+  app.get("/api/fub/people/:id", (_req, res) => {
+    res.status(404).json({
+      available: false,
+      reason: "Follow Up Boss contact lookup is not exposed by this coach.",
+    });
   });
 
   const webDist = path.resolve(here, "../../web/dist");
@@ -113,7 +130,7 @@ export async function createApp(store = new PlaybookStore()) {
   });
 
   const server = createServer(app);
-  const wss = new WebSocketServer({ server, path: WS_PATH });
+  const wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: 16 * 1024 });
 
   wss.on("connection", (socket) => {
     let sessionId: string | undefined;
@@ -125,8 +142,17 @@ export async function createApp(store = new PlaybookStore()) {
 
     socket.on("message", (data) => {
       try {
-        const parsed = JSON.parse(String(data)) as { clientType?: unknown };
-        if (parsed && "clientType" in parsed && parsed.clientType && !isClientType(parsed.clientType)) {
+        const raw = String(data);
+        if (raw.length > 16 * 1024) {
+          send({ type: "error", message: "Message too large" });
+          return;
+        }
+        const parsed = JSON.parse(raw) as { clientType?: unknown };
+        if (!parsed || typeof parsed !== "object") {
+          send({ type: "error", message: "Invalid message" });
+          return;
+        }
+        if ("clientType" in parsed && parsed.clientType && !isClientType(parsed.clientType)) {
           send({ type: "error", message: "Unsupported clientType", code: "bad_client" });
           return;
         }

@@ -64,6 +64,9 @@ export class PlaybookStore {
       enabled: input.enabled ?? true,
       updatedAt: new Date().toISOString(),
     });
+    if (this.playbooks.some((item) => item.id === playbook.id)) {
+      throw new Error("duplicate_playbook_id");
+    }
     this.playbooks.push(playbook);
     await this.persist();
     return playbook;
@@ -72,9 +75,12 @@ export class PlaybookStore {
   async update(id: string, patch: Partial<Playbook>): Promise<Playbook | undefined> {
     const index = this.playbooks.findIndex((item) => item.id === id);
     if (index < 0) return undefined;
+    const current = this.playbooks[index];
     const next = sanitizePlaybook({
-      ...this.playbooks[index],
+      ...current,
       ...patch,
+      name: patch.name || current.name,
+      kind: patch.kind || current.kind,
       id,
       updatedAt: new Date().toISOString(),
     });
@@ -98,12 +104,18 @@ export class PlaybookStore {
       return;
     }
 
-    await sql("delete from playbooks");
+    const ids = this.playbooks.map((playbook) => playbook.id);
     for (const playbook of this.playbooks) {
-      await sql("insert into playbooks (id, payload, updated_at) values ($1, $2::jsonb, now())", [
-        playbook.id,
-        JSON.stringify(playbook),
-      ]);
+      await sql(
+        `insert into playbooks (id, payload, updated_at) values ($1, $2::jsonb, now())
+         on conflict (id) do update set payload = excluded.payload, updated_at = now()`,
+        [playbook.id, JSON.stringify(playbook)],
+      );
     }
+    if (ids.length === 0) {
+      await sql("delete from playbooks");
+      return;
+    }
+    await sql(`delete from playbooks where id <> all($1::text[])`, [ids]);
   }
 }

@@ -13,8 +13,8 @@ import { isClientType } from "@unify/shared";
 import { evaluateUtterance } from "./coaching.js";
 import { getConsentStatus, requiresConsentAcknowledgement } from "./consent.js";
 import { getDemoScenario } from "./demoScripts.js";
-import { maybeEnrichCard } from "./optionalAi.js";
 import type { PlaybookStore } from "./playbookStore.js";
+import { clipText } from "./validate.js";
 
 type Send = (message: ServerMessage) => void;
 
@@ -77,6 +77,10 @@ export class SessionHub {
           send({ type: "error", message: "Unsupported clientType", code: "bad_client" });
           return currentSessionId;
         }
+        if (message.state !== "NJ" && message.state !== "PA") {
+          send({ type: "error", message: "state must be NJ or PA" });
+          return currentSessionId;
+        }
         const session = this.startSession(message, send);
         return session.id;
       }
@@ -96,7 +100,14 @@ export class SessionHub {
         return session.id;
       }
       case "transcript.utterance": {
-        void this.ingest(message.sessionId, message.text, message.speaker ?? "unknown", message.isFinal !== false);
+        const text = clipText(message.text, 2000);
+        if (!text || typeof message.sessionId !== "string") {
+          send({ type: "error", message: "Invalid transcript line" });
+          return currentSessionId;
+        }
+        void this.ingest(message.sessionId, text, message.speaker ?? "unknown", message.isFinal !== false).catch(() => {
+          send({ type: "error", message: "Could not coach that line" });
+        });
         return message.sessionId;
       }
       case "demo.control": {
@@ -202,8 +213,7 @@ export class SessionHub {
       noCount: session.noCount,
     });
     session.noCount = result.noCount;
-    const card = await maybeEnrichCard(result.card);
-    session.send({ type: "coaching.card", card });
+    session.send({ type: "coaching.card", card: result.card });
   }
 
   private controlDemo(sessionId: string, action: "play" | "pause" | "resume" | "stop" | "restart"): void {
