@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
@@ -176,16 +176,26 @@ export async function createApp(store = new PlaybookStore()) {
       next();
       return;
     }
-    if (req.path === "/fub-panel" || req.path.startsWith("/fub-panel/")) {
-      res.setHeader(
-        "Content-Security-Policy",
-        "frame-ancestors 'self' https://*.followupboss.com https://app.followupboss.com",
-      );
-      res.removeHeader("X-Frame-Options");
-    }
     const indexFile = existsSync(path.join(webDist, "index.html"))
       ? path.join(webDist, "index.html")
       : path.join(publicDist, "index.html");
+    if (req.path === "/fub-panel" || req.path.startsWith("/fub-panel/")) {
+      res.setHeader(
+        "Content-Security-Policy",
+        "script-src 'self' https://eia.followupboss.com; frame-ancestors 'self' https://*.followupboss.com https://app.followupboss.com",
+      );
+      res.removeHeader("X-Frame-Options");
+      try {
+        const html = readFileSync(indexFile, "utf8").replace(
+          "</body>",
+          '    <script type="text/javascript" src="https://eia.followupboss.com/embeddedApps-v1.0.0.js"></script>\n  </body>',
+        );
+        res.type("html").send(html);
+      } catch (err) {
+        next(err);
+      }
+      return;
+    }
     res.sendFile(indexFile, (err) => {
       if (err) next();
     });
