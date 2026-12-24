@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import { WebSocketServer } from "ws";
-import { WS_PATH, isClientType, type ClientMessage } from "@unify/shared";
+import { WS_PATH, decodeFubQueryValue, isClientType, type ClientMessage } from "@unify/shared";
 import { getConsentStatus } from "./consent.js";
 import { ensureSchema } from "./db.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
-import { verifyFubSignature, fubEmbeddedSecret } from "./fubSignature.js";
+import { readFubEmbedAuth, verifyFubSignature, fubEmbeddedSecret } from "./fubSignature.js";
 import { HttpCoach } from "./httpCoach.js";
 import { deepgramConfigured, languageModelConfigured, transcribeWithDeepgram } from "./optionalAi.js";
 import { PlaybookStore } from "./playbookStore.js";
@@ -109,10 +109,14 @@ export async function createApp(store = new PlaybookStore()) {
   });
 
   app.get("/api/coach/status", async (req, res) => {
-    const aiRefinement = languageModelConfigured() && (await canUsePaidAi(req));
+    const paidAi = await canUsePaidAi(req);
+    const aiRefinement = languageModelConfigured() && paidAi;
+    const transcription = deepgramConfigured() && paidAi;
     res.json({
       aiRefinement,
-      mode: aiRefinement ? "ai-refinement" : "saved-scripts",
+      transcription,
+      verified: paidAi,
+      mode: aiRefinement ? "ai-refinement" : transcription ? "transcription" : "saved-scripts",
     });
   });
 
@@ -130,14 +134,16 @@ export async function createApp(store = new PlaybookStore()) {
   });
 
   app.post("/api/fub/session", (req, res) => {
-    const context = typeof req.body?.context === "string" ? req.body.context : "";
-    const signature = typeof req.body?.signature === "string" ? req.body.signature : "";
+    const rawContext = typeof req.body?.context === "string" ? req.body.context : "";
+    const rawSignature = typeof req.body?.signature === "string" ? req.body.signature : "";
+    const context = decodeFubQueryValue(rawContext);
+    const signature = decodeFubQueryValue(rawSignature);
     const secret = fubEmbeddedSecret();
     if (!secret) {
       res.json({ verified: false, reason: "Embedded app secret is not configured." });
       return;
     }
-    if (!verifyFubSignature(context, signature, secret)) {
+    if (!verifyFubSignature(rawContext, rawSignature, secret) && !verifyFubSignature(context, signature, secret)) {
       res.status(401).json({ error: "Follow Up Boss signature is invalid." });
       return;
     }
@@ -331,8 +337,7 @@ export async function createApp(store = new PlaybookStore()) {
         "script-src 'self' https://eia.followupboss.com; frame-ancestors 'self' https://*.followupboss.com https://app.followupboss.com",
       );
       res.removeHeader("X-Frame-Options");
-      const context = typeof req.query.context === "string" ? req.query.context : "";
-      const signature = typeof req.query.signature === "string" ? req.query.signature : "";
+      const { context, signature } = readFubEmbedAuth(req);
       const secret = fubEmbeddedSecret();
       if (secret && verifyFubSignature(context, signature, secret)) {
         setSessionCookie(req, res, issueSessionToken("fub"), "fub");

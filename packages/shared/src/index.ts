@@ -249,7 +249,15 @@ export type ServerMessage =
       code?: string;
     };
 
-export { parseFubPanelSearch, type FubLeadContext } from "./fubContext.js";
+export {
+  decodeFubQueryValue,
+  fubContextCandidates,
+  fubPersonName,
+  fubPersonStage,
+  parseFubPanelSearch,
+  readRawQueryParam,
+  type FubLeadContext,
+} from "./fubContext.js";
 
 export const PROTOCOL_VERSION = 1 as const;
 

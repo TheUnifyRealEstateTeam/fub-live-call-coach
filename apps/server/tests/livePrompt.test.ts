@@ -60,5 +60,15 @@ describe("short live prompts", () => {
     const fromQuery = parseFubPanelSearch("?personId=9&name=Robert%20Hale&state=NJ&stage=Lead");
     expect(fromQuery.name).toBe("Robert Hale");
     expect(fromQuery.state).toBe("NJ");
+
+    const nested = Buffer.from(
+      JSON.stringify({
+        person: { id: 77, firstName: "Melissa", lastName: "Hartman", stage: { id: 2, name: "Lead" } },
+      }),
+      "utf8",
+    ).toString("base64");
+    const fromNested = parseFubPanelSearch(`?context=${encodeURIComponent(nested)}`);
+    expect(fromNested.name).toBe("Melissa Hartman");
+    expect(fromNested.stage).toBe("Lead");
   });
 });

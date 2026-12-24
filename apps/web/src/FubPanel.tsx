@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { parseFubPanelSearch, type CoachingCard, type ServerMessage, type UsState } from "@unify/shared";
+import {
+  decodeFubQueryValue,
+  parseFubPanelSearch,
+  readRawQueryParam,
+  type CoachingCard,
+  type ServerMessage,
+  type UsState,
+} from "@unify/shared";
 import { CoachClient, getCoachSessionToken, restoreCoachSessionTokenFromHash, setCoachSessionToken } from "./coachClient";
+import { startCallAudio, startResilientSpeech, type CallAudioSession, type CaptureMode } from "./callAudio";
 import { SayCard } from "./SayCard";
 
 const QUICK_OBJECTIONS: Array<{ label: string; line: string }> = [
@@ -15,6 +23,7 @@ const QUICK_OBJECTIONS: Array<{ label: string; line: string }> = [
 ];
 
 const MIC_BLOCKED_BANNER = "Follow Up Boss blocks mic access inside the sidebar.";
+const EMPTY_BARS = [0, 0, 0, 0, 0, 0, 0];
 
 function isMicBlockedError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -55,9 +64,26 @@ function microphoneAllowedByPolicy(): boolean {
   return true;
 }
 
+function embedAuthFromLocation() {
+  const search = window.location.search;
+  return {
+    context: decodeFubQueryValue(readRawQueryParam(search, "context")),
+    signature: decodeFubQueryValue(readRawQueryParam(search, "signature")),
+  };
+}
+
+function popoutSearch(): string {
+  const raw = window.location.search.startsWith("?") ? window.location.search.slice(1) : window.location.search;
+  const kept = raw
+    .split("&")
+    .filter((part) => part && !part.startsWith("popout=") && decodeFubQueryValue(part.split("=")[0] ?? "") !== "popout");
+  kept.push("popout=1");
+  return kept.join("&");
+}
+
 export function FubPanel() {
   const lead = useMemo(() => parseFubPanelSearch(window.location.search), []);
-  const popout = useMemo(() => new URLSearchParams(window.location.search).get("popout") === "1", []);
+  const popout = useMemo(() => readRawQueryParam(window.location.search, "popout") === "1", []);
   const state: UsState = lead.state === "PA" ? "PA" : "NJ";
   const [acked, setAcked] = useState(state !== "PA");
   const [card, setCard] = useState<CoachingCard | null>(null);
@@ -67,52 +93,64 @@ export function FubPanel() {
   const [micBlocked, setMicBlocked] = useState(false);
   const [typed, setTyped] = useState("");
   const [aiRefinement, setAiRefinement] = useState(false);
+  const [transcription, setTranscription] = useState(false);
+  const [levels, setLevels] = useState<number[]>(EMPTY_BARS);
   const clientRef = useRef<CoachClient | null>(null);
   const sessionRef = useRef<string | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioRef = useRef<CallAudioSession | null>(null);
+  const listeningRef = useRef(false);
+  const captureModeRef = useRef<CaptureMode>("mic");
   const ackedRef = useRef(state !== "PA");
+  const transcriptionRef = useRef(false);
+
+  async function refreshStatus() {
+    const token = getCoachSessionToken();
+    try {
+      const response = await fetch("/api/coach/status", {
+        credentials: "include",
+        headers: token ? { "X-Unify-Session": token } : undefined,
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { aiRefinement?: boolean; transcription?: boolean };
+      setAiRefinement(Boolean(data.aiRefinement));
+      setTranscription(Boolean(data.transcription));
+      transcriptionRef.current = Boolean(data.transcription);
+    } catch {
+      undefined;
+    }
+  }
+
+  async function ensureFubSession() {
+    restoreCoachSessionTokenFromHash();
+    const { context, signature } = embedAuthFromLocation();
+    if (context && signature) {
+      try {
+        const response = await fetch("/api/fub/session", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ context, signature }),
+        });
+        if (response.ok) {
+          const data = (await response.json()) as { token?: string };
+          if (data.token) setCoachSessionToken(data.token);
+        }
+      } catch {
+        undefined;
+      }
+    }
+    await refreshStatus();
+  }
 
   useEffect(() => {
     document.body.classList.add("fub-panel-body");
     if (popout) document.body.classList.add("fub-popout-body");
-    restoreCoachSessionTokenFromHash();
-    const params = new URLSearchParams(window.location.search);
-    const context = params.get("context") ?? "";
-    const signature = params.get("signature") ?? "";
-    const refreshStatus = () => {
-      const token = getCoachSessionToken();
-      void fetch("/api/coach/status", {
-        credentials: "include",
-        headers: token ? { "X-Unify-Session": token } : undefined,
-      })
-        .then(async (response) => {
-          if (!response.ok) return;
-          const data = (await response.json()) as { aiRefinement?: boolean };
-          setAiRefinement(Boolean(data.aiRefinement));
-        })
-        .catch(() => undefined);
-    };
-    if (context && signature) {
-      void fetch("/api/fub/session", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ context, signature }),
-      })
-        .then(async (response) => {
-          if (!response.ok) return;
-          const data = (await response.json()) as { token?: string };
-          if (data.token) setCoachSessionToken(data.token);
-        })
-        .catch(() => undefined)
-        .finally(() => refreshStatus());
-    } else {
-      refreshStatus();
-    }
+    void ensureFubSession();
     return () => {
       document.body.classList.remove("fub-panel-body");
       document.body.classList.remove("fub-popout-body");
+      stopCapture();
     };
   }, [popout]);
 
@@ -123,7 +161,7 @@ export function FubPanel() {
     if (message.type === "error") setError(message.message);
     if (message.type === "session.ended") {
       sessionRef.current = null;
-      setListening(false);
+      stopCapture();
       setStatus("Ready");
     }
   }
@@ -142,19 +180,18 @@ export function FubPanel() {
     return sessionRef.current;
   }
 
-  function stopMic() {
+  function stopCapture() {
+    listeningRef.current = false;
     recognitionRef.current?.stop();
     recognitionRef.current = null;
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.stop();
-      recorderRef.current.stream.getTracks().forEach((track) => track.stop());
-    }
-    recorderRef.current = null;
+    audioRef.current?.stop();
+    audioRef.current = null;
     setListening(false);
+    setLevels(EMPTY_BARS);
   }
 
   function handleMicBlocked() {
-    stopMic();
+    stopCapture();
     setStatus("Ready");
     if (inEmbeddedFrame() || !popout) {
       setMicBlocked(true);
@@ -164,7 +201,7 @@ export function FubPanel() {
     setError("Microphone access is needed for live coaching.");
   }
 
-  async function activate(mode: "demo" | "live-mic") {
+  async function activate(mode: "demo" | "live-mic", capture: CaptureMode = popout ? "tab-mic" : "mic") {
     if (state === "PA" && !ackedRef.current) {
       setError("Confirm Pennsylvania consent first.");
       return;
@@ -173,11 +210,13 @@ export function FubPanel() {
     setMicBlocked(false);
     setCard(null);
     sessionRef.current = null;
+    stopCapture();
     try {
+      await ensureFubSession();
       await client().send({
         type: "session.start",
         clientType: "web-dashboard",
-        mode,
+        mode: capture === "tab-mic" ? "tab-capture" : mode,
         state,
         contactName: lead.name,
         contactId: lead.personId,
@@ -189,111 +228,104 @@ export function FubPanel() {
         await client().send({ type: "demo.control", sessionId, action: "play" });
         setStatus("Listening...");
         setListening(true);
+        listeningRef.current = true;
       } else {
-        const started = await startMic();
+        listeningRef.current = true;
+        const started = await startListening(capture);
         if (started) {
           setStatus("Listening...");
           setListening(true);
+        } else {
+          listeningRef.current = false;
         }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start coaching.");
-      setListening(false);
+      stopCapture();
     }
   }
 
-  async function startMic(): Promise<boolean> {
-    if (inEmbeddedFrame() && !microphoneAllowedByPolicy()) {
+  async function startListening(capture: CaptureMode): Promise<boolean> {
+    captureModeRef.current = capture;
+    if (capture === "mic" && inEmbeddedFrame() && !microphoneAllowedByPolicy()) {
       handleMicBlocked();
       return false;
     }
-    if (navigator.mediaDevices?.getUserMedia) {
+
+    if (transcriptionRef.current || capture === "tab-mic") {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach((track) => track.stop());
+        audioRef.current = await startCallAudio({
+          mode: capture,
+          onLevel: setLevels,
+          onChunk: (blob) => {
+            void transcribeChunk(blob, capture === "tab-mic" ? "unknown" : "lead");
+          },
+        });
+        if (!transcriptionRef.current) {
+          if (capture === "tab-mic") {
+            setError("Call transcription needs a verified Follow Up Boss session. Mic fallback is listening for now.");
+          }
+          startSpeechFallback();
+        }
+        return true;
       } catch (err) {
+        if (capture === "tab-mic") {
+          setError(err instanceof Error ? err.message : "Could not capture Follow Up Boss call audio.");
+          return startListening("mic");
+        }
         if (isMicBlockedError(err) || inEmbeddedFrame()) {
           handleMicBlocked();
           return false;
         }
-        setError("Microphone access is needed for live coaching.");
-        setListening(false);
-        setStatus("Ready");
-        return false;
       }
     }
 
-    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Ctor) {
-      return startRecorder();
-    }
-    const recognition = new Ctor();
-    recognition.continuous = true;
-    recognition.interimResults = false;
-    recognition.lang = "en-US";
-    recognition.onresult = (event) => {
-      const text = event.results[event.results.length - 1][0].transcript;
-      void sendLine(text);
-    };
-    recognition.onerror = (event) => {
-      if (isMicBlockedError(event)) {
-        handleMicBlocked();
-        return;
-      }
-      stopMic();
-      setStatus("Ready");
-      setError("Microphone capture failed. Tap an objection or type a short line.");
-    };
-    try {
-      recognition.start();
-    } catch (err) {
-      if (isMicBlockedError(err)) {
-        handleMicBlocked();
-        return false;
-      }
-      setError("Microphone capture failed. Tap an objection or type a short line.");
+    return startSpeechFallback();
+  }
+
+  function startSpeechFallback(): boolean {
+    const recognition = startResilientSpeech({
+      isActive: () => listeningRef.current,
+      onPhrase: (text) => {
+        void sendLine(text, "lead");
+      },
+      onBlocked: (event) => {
+        if (isMicBlockedError(event)) handleMicBlocked();
+      },
+      onFatal: () => {
+        stopCapture();
+        setStatus("Ready");
+        setError("Microphone capture failed. Tap an objection or type a short line.");
+      },
+    });
+    if (!recognition) {
+      setError("This browser cannot capture the microphone. Tap an objection or type a short line.");
       return false;
     }
     recognitionRef.current = recognition;
     return true;
   }
 
-  async function startRecorder(): Promise<boolean> {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setError("This browser cannot capture the microphone. Tap an objection or type a short line.");
-      return false;
-    }
+  async function transcribeChunk(blob: Blob, speaker: "lead" | "unknown") {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (event) => {
-        if (event.data.size === 0) return;
-        void fetch("/api/coach/transcribe", {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": event.data.type || "audio/webm",
-            ...(getCoachSessionToken() ? { "X-Unify-Session": getCoachSessionToken() } : {}),
-          },
-          body: event.data,
-        })
-          .then(async (response) => {
-            if (!response.ok) return;
-            const data = (await response.json()) as { text?: string };
-            if (data.text) await sendLine(data.text);
-          })
-          .catch(() => undefined);
-      };
-      recorder.start(2500);
-      recorderRef.current = recorder;
-      return true;
-    } catch (err) {
-      if (isMicBlockedError(err)) {
-        handleMicBlocked();
-        return false;
+      const response = await fetch("/api/coach/transcribe", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": blob.type || "audio/webm",
+          ...(getCoachSessionToken() ? { "X-Unify-Session": getCoachSessionToken() } : {}),
+        },
+        body: blob,
+      });
+      if (response.status === 401 || response.status === 503) {
+        if (!recognitionRef.current && captureModeRef.current === "mic") startSpeechFallback();
+        return;
       }
-      setError("Microphone access is needed for live coaching.");
-      return false;
+      if (!response.ok) return;
+      const data = (await response.json()) as { text?: string };
+      if (data.text) await sendLine(data.text, speaker);
+    } catch {
+      if (!recognitionRef.current && captureModeRef.current === "mic") startSpeechFallback();
     }
   }
 
@@ -316,7 +348,7 @@ export function FubPanel() {
     return sessionId;
   }
 
-  async function sendLine(text: string) {
+  async function sendLine(text: string, speaker: "lead" | "unknown" = "lead") {
     try {
       const sessionId = await ensureSession();
       if (!sessionId) {
@@ -327,7 +359,7 @@ export function FubPanel() {
         type: "transcript.utterance",
         sessionId,
         text,
-        speaker: "lead",
+        speaker,
         isFinal: true,
       });
     } catch (err) {
@@ -336,30 +368,23 @@ export function FubPanel() {
   }
 
   function popOutLiveMic() {
-    const params = new URLSearchParams(window.location.search);
-    params.set("popout", "1");
-    if (lead.name && lead.name !== "Open lead") params.set("name", lead.name);
-    if (lead.state) params.set("state", lead.state);
-    if (lead.personId) params.set("personId", lead.personId);
-    if (lead.stage) params.set("stage", lead.stage);
     const token = getCoachSessionToken();
     const hash = token ? `#session=${encodeURIComponent(token)}` : "";
-    window.open(
-      `/fub-panel?${params.toString()}${hash}`,
-      "unify-live-mic",
-      "popup=yes,width=380,height=640",
-    );
+    window.open(`/fub-panel?${popoutSearch()}${hash}`, "unify-live-mic", "popup=yes,width=380,height=680");
   }
+
+  const modeLabel = aiRefinement ? "AI refinement on" : transcription ? "Call transcription on" : "Saved scripts only";
 
   return (
     <main className={`fub-embed${popout ? " popout" : ""}`}>
       <header>
         <strong>{lead.name}</strong>
-        <span className="pill">{state}{lead.stage ? ` · ${lead.stage}` : ""}</span>
+        <span className="pill">
+          {state}
+          {lead.stage ? ` · ${lead.stage}` : ""}
+        </span>
       </header>
-      <p className={`mode-pill${aiRefinement ? " ai" : ""}`}>
-        {aiRefinement ? "AI refinement on" : "Saved scripts only"}
-      </p>
+      <p className={`mode-pill${aiRefinement || transcription ? " ai" : ""}`}>{modeLabel}</p>
       {state === "PA" && (
         <label className="consent-check">
           <input
@@ -373,13 +398,21 @@ export function FubPanel() {
           PA consent confirmed
         </label>
       )}
-      <button className="primary wide" onClick={() => void activate("live-mic")}>
-        Activate Call Coaching
+      <button className="primary wide" onClick={() => void activate("live-mic", popout ? "tab-mic" : "mic")}>
+        {popout ? "Listen to Call (Tab + Mic)" : "Activate Call Coaching"}
       </button>
+      {popout && (
+        <button className="wide" onClick={() => void activate("live-mic", "mic")}>
+          Mic Only
+        </button>
+      )}
       {!popout && (
         <button className="wide" onClick={popOutLiveMic}>
           Pop Out Live Mic
         </button>
+      )}
+      {popout && (
+        <p className="hint compact-hint">Share the Follow Up Boss tab and turn on tab audio so the client can be heard.</p>
       )}
       {micBlocked && (
         <p className="mic-banner" role="alert">
@@ -389,6 +422,13 @@ export function FubPanel() {
       <p className="listen-status">
         <span className={listening ? "dot on" : "dot"} />
         {listening ? "Listening..." : status}
+        {listening && (
+          <span className="level-bars" aria-hidden="true">
+            {levels.map((level, index) => (
+              <span key={index} className="level-bar" style={{ transform: `scaleY(${Math.max(0.18, level)})` }} />
+            ))}
+          </span>
+        )}
       </p>
       {error && <p className="error">{error}</p>}
       <SayCard card={card} />

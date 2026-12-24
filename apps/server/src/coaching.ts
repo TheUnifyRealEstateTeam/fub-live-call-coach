@@ -4,6 +4,7 @@ import {
   isDncUtterance,
   isHardNo,
   isSignedOrListedUtterance,
+  isTimingUtterance,
   isValuationOrCompensationUtterance,
   normalizeUtterance,
   sanitizeCard,
@@ -130,6 +131,16 @@ export function evaluateUtterance(
           followUpQuestion: "Ask one light-touch question only. If they decline again, let them go.",
           complianceNote: "Do not run a three-close loop.",
         }),
+      };
+    }
+  }
+
+  if (isTimingUtterance(utterance)) {
+    const timing = playbooks.find((p) => p.id === "obj-timing" && p.enabled);
+    if (timing) {
+      return {
+        noCount: context.noCount,
+        card: cardFromPlaybook(context.sessionId, utterance, timing),
       };
     }
   }
