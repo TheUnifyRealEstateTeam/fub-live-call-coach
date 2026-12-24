@@ -90,12 +90,12 @@ export async function createApp(store = new PlaybookStore()) {
         return;
       }
       const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const text = await transcribeWithDeepgram(audio, String(req.headers["content-type"] ?? "audio/wav"));
-      if (!text) {
+      const result = await transcribeWithDeepgram(audio, String(req.headers["content-type"] ?? "audio/wav"));
+      if (!result.ok) {
         res.status(502).json({ error: "Could not transcribe that audio." });
         return;
       }
-      res.json({ text });
+      res.json({ text: result.text });
     },
   );
 

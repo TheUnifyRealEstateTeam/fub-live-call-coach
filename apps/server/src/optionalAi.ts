@@ -111,9 +111,11 @@ export async function refineCoachingCard(
   return { ...live, sayLine: refined };
 }
 
-export async function transcribeWithDeepgram(audio: Buffer, contentType: string): Promise<string | null> {
+export type DeepgramTranscript = { ok: true; text: string } | { ok: false };
+
+export async function transcribeWithDeepgram(audio: Buffer, contentType: string): Promise<DeepgramTranscript> {
   const key = process.env.DEEPGRAM_API_KEY?.trim();
-  if (!key || audio.length === 0) return null;
+  if (!key || audio.length === 0) return { ok: false };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
@@ -126,14 +128,18 @@ export async function transcribeWithDeepgram(audio: Buffer, contentType: string)
       body: audio,
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.warn("Deepgram transcribe failed", { status: response.status });
+      return { ok: false };
+    }
     const data = (await response.json()) as {
       results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> };
     };
     const text = data.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() ?? "";
-    return text || null;
+    return { ok: true, text };
   } catch {
-    return null;
+    console.warn("Deepgram transcribe failed", { status: 0 });
+    return { ok: false };
   } finally {
     clearTimeout(timer);
   }
