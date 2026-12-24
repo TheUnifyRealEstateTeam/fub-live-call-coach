@@ -41,6 +41,14 @@ interface LiveSession extends StoredSession {
 
 type SessionStart = Extract<ClientMessage, { type: "session.start" }>;
 
+function recentTranscriptLines(events: ServerMessage[]): string[] {
+  const lines: string[] = [];
+  for (const event of events) {
+    if (event.type === "transcript.line") lines.push(event.line.text);
+  }
+  return lines.slice(-6);
+}
+
 function checklist(): PostCallChecklist {
   return {
     disposition: "Set the Follow Up Boss disposition before the next dial.",
@@ -296,7 +304,12 @@ export class SessionHub {
       noCount: session.noCount,
     });
     session.noCount = result.noCount;
-    const card = await refineCoachingCard(result.card, trimmed, Boolean(options.allowPaidAi));
+    const card = await refineCoachingCard(
+      result.card,
+      trimmed,
+      Boolean(options.allowPaidAi),
+      recentTranscriptLines(session.events),
+    );
     session.send({ type: "coaching.card", card });
     await this.persist(session);
   }

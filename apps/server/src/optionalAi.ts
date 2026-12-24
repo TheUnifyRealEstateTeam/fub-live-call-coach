@@ -39,16 +39,27 @@ function usableSayLine(text: string): string | null {
   return clean;
 }
 
-async function completeSayLine(utterance: string, fallback: string): Promise<string | null> {
+function recentConversationBlock(recentLines: string[]): string {
+  const lines = recentLines.map((line) => line.trim()).filter(Boolean).slice(-6);
+  if (!lines.length) return "";
+  return `Recent conversation:\n${lines.join("\n")}\n`;
+}
+
+async function completeSayLine(
+  utterance: string,
+  fallback: string,
+  recentLines: string[] = [],
+): Promise<string | null> {
   const openai = process.env.OPENAI_API_KEY?.trim();
   const anthropic = process.env.ANTHROPIC_API_KEY?.trim();
   const system =
-    "You coach a Unify Real Estate Team ISA. Reply with ONLY the exact 1-2 short sentences the ISA should say next. Never quote home value, CMA, cash offer, or commission. Never continue after a do-not-call or signed-agent request. Keep Unify brand phone (609) 757-9647 if a number is needed.";
-  const user = `Lead said: ${utterance}\nSaved script line: ${fallback}\nReturn only the spoken line.`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
-  try {
-    if (openai) {
+    "You coach a Unify Real Estate Team ISA. Reply with ONLY the exact 1-2 short sentences the ISA should say next. Never quote home value, CMA, cash offer, or commission. Never continue after a do-not-call or signed-agent request. Keep Unify brand phone (609) 757-9647 if a number is needed. Use the recent conversation. Do not repeat the saved script line.";
+  const user = `${recentConversationBlock(recentLines)}Lead said: ${utterance}\nSaved script line: ${fallback}\nReturn only the spoken line.`;
+
+  if (openai) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
       const response = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -66,11 +77,24 @@ async function completeSayLine(utterance: string, fallback: string): Promise<str
         }),
         signal: controller.signal,
       });
-      if (!response.ok) return null;
-      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      return usableSayLine(data.choices?.[0]?.message?.content ?? "");
+      if (!response.ok) {
+        console.warn("OpenAI refine failed", { status: response.status });
+      } else {
+        const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const line = usableSayLine(data.choices?.[0]?.message?.content ?? "");
+        if (line) return line;
+      }
+    } catch {
+      console.warn("OpenAI refine failed", { status: 0 });
+    } finally {
+      clearTimeout(timer);
     }
-    if (anthropic) {
+  }
+
+  if (anthropic) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: {
@@ -79,7 +103,7 @@ async function completeSayLine(utterance: string, fallback: string): Promise<str
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "claude-3-5-haiku-latest",
+          model: "claude-haiku-4-5",
           max_tokens: 80,
           temperature: 0.2,
           system,
@@ -87,27 +111,42 @@ async function completeSayLine(utterance: string, fallback: string): Promise<str
         }),
         signal: controller.signal,
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        console.warn("Anthropic refine failed", { status: response.status });
+        return null;
+      }
       const data = (await response.json()) as { content?: Array<{ text?: string }> };
       return usableSayLine(data.content?.[0]?.text ?? "");
+    } catch {
+      console.warn("Anthropic refine failed", { status: 0 });
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+
+  return null;
 }
 
 export async function refineCoachingCard(
   card: CoachingCard,
   utterance: string,
   allowPaidAi: boolean,
+  recentLines: string[] = [],
 ): Promise<CoachingCard> {
   const live = withLivePrompt(card);
   if (!allowPaidAi || !languageModelConfigured() || lockedCompliance(live)) return live;
-  const refined = await completeSayLine(utterance, live.sayLine || live.responses[0] || "");
+  const fallback = live.sayLine || live.responses[0] || "";
+  const refined = await completeSayLine(utterance, fallback, recentLines);
   if (!refined) return live;
+  if (refined === fallback) return live;
+  if (live.shortLabel === "Keep Listening") {
+    return {
+      ...live,
+      sayLine: refined,
+      shortLabel: refined.trim().endsWith("?") ? "Next Question" : "Suggested Line",
+    };
+  }
   return { ...live, sayLine: refined };
 }
 
