@@ -185,6 +185,7 @@ function SidePanel() {
           text,
           speaker: "unknown",
           isFinal: true,
+          source: "live-audio",
         }),
       );
     };

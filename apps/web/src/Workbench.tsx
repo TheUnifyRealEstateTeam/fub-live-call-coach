@@ -151,7 +151,7 @@ export function Workbench() {
     recognition.lang = "en-US";
     recognition.onresult = (event) => {
       const text = event.results[event.results.length - 1][0].transcript;
-      void sendLeadLine(text);
+      void sendLeadLine(text, "live-audio");
     };
     recognition.onerror = () => setError("Microphone capture failed. You can still type or tap an objection.");
     recognition.start();
@@ -160,7 +160,7 @@ export function Workbench() {
     setStatus("Listening on Live Mic");
   }
 
-  async function sendLeadLine(text: string) {
+  async function sendLeadLine(text: string, source: "live-audio" | "manual" = "manual") {
     const sessionId = sessionRef.current;
     if (!sessionId) {
       setError("Click Activate Call Coaching before sending a lead line.");
@@ -173,6 +173,7 @@ export function Workbench() {
         text,
         speaker: "lead",
         isFinal: true,
+        source,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send that line.");
