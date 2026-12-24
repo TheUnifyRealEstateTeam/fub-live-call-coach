@@ -14,4 +14,5 @@ apps/extension/dist/
 packages/shared/dist/
 .vite/
 .pglite/
+public/unify-call-coach-extension.zip
 *.tsbuildinfo

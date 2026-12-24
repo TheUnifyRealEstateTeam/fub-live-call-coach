@@ -20,7 +20,20 @@ npm start
 
 Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Health: `/health`.
 
-Demo Mode, Live Mic Mode, and the Follow Up Boss side panel work with **zero API keys**. The extension reads the open Follow Up Boss contact from the page. Coaching uses the saved playbooks only.
+Demo Mode, Live Mic Mode, and the Follow Up Boss side panel work with **zero API keys**. The extension reads the open Follow Up Boss contact from the page. Coaching uses the saved playbooks by default. When `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set, a verified Follow Up Boss embedded session or a team admin can receive a short AI-refined say-line. `DEEPGRAM_API_KEY` is used only for the gated transcription endpoint.
+
+## Vercel
+
+Set these environment variables on the Vercel project:
+
+- `DATABASE_URL` — Postgres for playbooks, coaching sessions, and rate limits
+- `FUB_EMBEDDED_APP_SECRET` — Follow Up Boss embedded app secret
+- `TEAM_ADMIN_PASSWORD` — playbook editor sign-in
+- `SESSION_SECRET` — signs the HttpOnly session cookie
+- `OPENAI_API_KEY` and/or `ANTHROPIC_API_KEY` — optional short say-line refinement
+- `DEEPGRAM_API_KEY` — optional server transcription
+
+`FUB_API_KEY` is not used.
 
 ## Chrome extension
 

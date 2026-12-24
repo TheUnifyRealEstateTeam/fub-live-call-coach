@@ -2,6 +2,22 @@ import type { ClientMessage, ServerMessage } from "@unify/shared";
 
 type Handler = (message: ServerMessage) => void;
 
+let sessionToken = "";
+
+export function setCoachSessionToken(token: string) {
+  sessionToken = token;
+}
+
+export function getCoachSessionToken() {
+  return sessionToken;
+}
+
+function coachHeaders(): HeadersInit {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (sessionToken) headers["X-Unify-Session"] = sessionToken;
+  return headers;
+}
+
 function wsUrl() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws`;
@@ -39,7 +55,8 @@ export class CoachClient {
     if (message.type === "session.start") {
       const response = await fetch("/api/coach/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers: coachHeaders(),
         body: JSON.stringify(message),
       });
       if (!response.ok) throw new Error("Could not start call coaching.");
@@ -55,7 +72,8 @@ export class CoachClient {
     if (!sessionId) throw new Error("No coaching session is active.");
     const response = await fetch(`/api/coach/${sessionId}/message`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: coachHeaders(),
       body: JSON.stringify({ ...message, sessionId }),
     });
     if (!response.ok) throw new Error("The coaching server did not accept that action.");
@@ -104,7 +122,10 @@ export class CoachClient {
   }
 
   private async pull(sessionId: string) {
-    const response = await fetch(`/api/coach/${sessionId}/events?after=${this.cursor}`);
+    const response = await fetch(`/api/coach/${sessionId}/events?after=${this.cursor}`, {
+      credentials: "include",
+      headers: sessionToken ? { "X-Unify-Session": sessionToken } : undefined,
+    });
     if (!response.ok) return;
     const data = (await response.json()) as { events: ServerMessage[] };
     for (const event of data.events) this.handler(event);

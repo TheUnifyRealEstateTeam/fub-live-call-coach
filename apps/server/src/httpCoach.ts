@@ -1,73 +1,46 @@
 import type { Response } from "express";
 import type { ClientMessage, ServerMessage } from "@unify/shared";
-import type { SessionHub } from "./sessionHub.js";
+import type { HandleOptions, SessionHub } from "./sessionHub.js";
 
-interface Channel {
-  sessionId?: string;
-  events: ServerMessage[];
-  listeners: Set<(message: ServerMessage) => void>;
-  createdAt: number;
-}
-
-const MAX_SESSIONS = 200;
 const MAX_EVENTS = 200;
-const SESSION_TTL_MS = 30 * 60 * 1000;
 
 export class HttpCoach {
-  private channels = new Map<string, Channel>();
-
   constructor(private readonly hub: SessionHub) {}
 
-  start(message: ClientMessage): { sessionId: string; events: ServerMessage[] } {
-    this.sweep();
-    if (this.channels.size >= MAX_SESSIONS) {
-      throw new Error("Too many coaching sessions");
-    }
-    const channel: Channel = { events: [], listeners: new Set(), createdAt: Date.now() };
-    const send = (payload: ServerMessage) => {
-      if (channel.events.length >= MAX_EVENTS) return;
-      channel.events.push(payload);
-      for (const listener of channel.listeners) listener(payload);
-    };
-    const sessionId = this.hub.handle(message, send);
+  async start(message: ClientMessage, options: HandleOptions = {}): Promise<{ sessionId: string; events: ServerMessage[] }> {
+    const events: ServerMessage[] = [];
+    const sessionId = await this.hub.handle(message, (payload) => {
+      if (events.length < MAX_EVENTS) events.push(payload);
+    }, undefined, options);
     if (!sessionId) {
       throw new Error("Session did not start");
     }
-    channel.sessionId = sessionId;
-    this.channels.set(sessionId, channel);
-    return { sessionId, events: channel.events };
+    return { sessionId, events };
   }
 
-  dispatch(sessionId: string, message: ClientMessage): ServerMessage[] {
-    const channel = this.channels.get(sessionId);
-    if (!channel) {
+  async dispatch(sessionId: string, message: ClientMessage, options: HandleOptions = {}): Promise<ServerMessage[]> {
+    const existing = await this.hub.eventsFor(sessionId);
+    if (!existing) {
       throw new Error("Unknown coaching session");
     }
-    const before = channel.events.length;
-    this.hub.handle(message, (payload) => {
-      if (channel.events.length >= MAX_EVENTS) return;
-      channel.events.push(payload);
-      for (const listener of channel.listeners) listener(payload);
-    }, sessionId);
-    return channel.events.slice(before);
+    const events: ServerMessage[] = [];
+    await this.hub.handle(message, (payload) => {
+      if (events.length < MAX_EVENTS) events.push(payload);
+    }, sessionId, options);
+    return events;
   }
 
-  eventsSince(sessionId: string, after: number): ServerMessage[] {
-    const channel = this.channels.get(sessionId);
-    if (!channel) return [];
-    return channel.events.slice(Math.max(0, after));
+  async eventsSince(sessionId: string, after: number, options: HandleOptions = {}): Promise<ServerMessage[]> {
+    const before = await this.hub.eventsFor(sessionId);
+    if (!before) return [];
+    await this.hub.tickDemo(sessionId, () => undefined, options);
+    const events = (await this.hub.eventsFor(sessionId)) ?? [];
+    return events.slice(Math.max(0, after));
   }
 
-  private sweep(): void {
-    const cutoff = Date.now() - SESSION_TTL_MS;
-    for (const [id, channel] of this.channels) {
-      if (channel.createdAt < cutoff) this.channels.delete(id);
-    }
-  }
-
-  attach(sessionId: string, res: Response): void {
-    const channel = this.channels.get(sessionId);
-    if (!channel) {
+  async attach(sessionId: string, res: Response, options: HandleOptions = {}): Promise<void> {
+    const events = await this.hub.eventsFor(sessionId);
+    if (!events) {
       res.status(404).json({ error: "Unknown coaching session" });
       return;
     }
@@ -78,10 +51,15 @@ export class HttpCoach {
     const write = (message: ServerMessage) => {
       res.write(`data: ${JSON.stringify(message)}\n\n`);
     };
-    for (const event of channel.events) write(event);
-    channel.listeners.add(write);
-    res.on("close", () => {
-      channel.listeners.delete(write);
-    });
+    for (const event of events) write(event);
+    const timer = setInterval(() => {
+      void this.eventsSince(sessionId, 0, options).then((next) => {
+        for (const event of next.slice(events.length)) {
+          events.push(event);
+          write(event);
+        }
+      });
+    }, 400);
+    res.on("close", () => clearInterval(timer));
   }
 }

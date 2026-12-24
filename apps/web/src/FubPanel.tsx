@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseFubPanelSearch, type CoachingCard, type ServerMessage, type UsState } from "@unify/shared";
-import { CoachClient } from "./coachClient";
+import { CoachClient, getCoachSessionToken, setCoachSessionToken } from "./coachClient";
 import { SayCard } from "./SayCard";
 
 const QUICK_LINES = ["I already have an agent", "Talk to my spouse", "Take me off your list"];
@@ -21,6 +21,23 @@ export function FubPanel() {
 
   useEffect(() => {
     document.body.classList.add("fub-panel-body");
+    const params = new URLSearchParams(window.location.search);
+    const context = params.get("context") ?? "";
+    const signature = params.get("signature") ?? "";
+    if (context && signature) {
+      void fetch("/api/fub/session", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ context, signature }),
+      })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const data = (await response.json()) as { token?: string };
+          if (data.token) setCoachSessionToken(data.token);
+        })
+        .catch(() => undefined);
+    }
     return () => document.body.classList.remove("fub-panel-body");
   }, []);
 
@@ -87,7 +104,10 @@ export function FubPanel() {
 
   function startMic() {
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Ctor) return;
+    if (!Ctor) {
+      void startRecorder();
+      return;
+    }
     const recognition = new Ctor();
     recognition.continuous = true;
     recognition.interimResults = false;
@@ -98,6 +118,35 @@ export function FubPanel() {
     };
     recognition.start();
     recognitionRef.current = recognition;
+  }
+
+  async function startRecorder() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (event) => {
+        if (event.data.size === 0) return;
+        void fetch("/api/coach/transcribe", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": event.data.type || "audio/webm",
+            ...(getCoachSessionToken() ? { "X-Unify-Session": getCoachSessionToken() } : {}),
+          },
+          body: event.data,
+        })
+          .then(async (response) => {
+            if (!response.ok) return;
+            const data = (await response.json()) as { text?: string };
+            if (data.text) await sendLine(data.text);
+          })
+          .catch(() => undefined);
+      };
+      recorder.start(2500);
+    } catch {
+      setError("Microphone access is needed for live coaching.");
+    }
   }
 
   async function sendLine(text: string) {

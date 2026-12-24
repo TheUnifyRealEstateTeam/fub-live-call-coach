@@ -7,12 +7,23 @@ import express from "express";
 import { WebSocketServer } from "ws";
 import { WS_PATH, isClientType, type ClientMessage } from "@unify/shared";
 import { getConsentStatus } from "./consent.js";
+import { ensureSchema } from "./db.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
+import { verifyFubSignature, fubEmbeddedSecret } from "./fubSignature.js";
 import { HttpCoach } from "./httpCoach.js";
+import { deepgramConfigured, transcribeWithDeepgram } from "./optionalAi.js";
 import { PlaybookStore } from "./playbookStore.js";
+import { takeRateLimit } from "./rateLimit.js";
+import { canUsePaidAi, isTeamAdmin, requireViewer } from "./requireViewer.js";
 import { SessionHub } from "./sessionHub.js";
 import { corsOriginAllowed } from "./access.js";
-import { requireViewer } from "./requireViewer.js";
+import {
+  clearSessionCookie,
+  isAdminSession,
+  issueSessionToken,
+  passwordsMatch,
+  setSessionCookie,
+} from "./sessionAuth.js";
 import { parsePlaybookInput } from "./validate.js";
 import { zipDirectory } from "./zipDir.js";
 
@@ -20,19 +31,22 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
 
 export async function createApp(store = new PlaybookStore()) {
+  await ensureSchema();
   await store.load();
   const app = express();
   const hub = new SessionHub(store);
   const httpCoach = new HttpCoach(hub);
 
+  app.set("trust proxy", 1);
   app.use(
     cors({
       origin(origin, callback) {
         callback(null, corsOriginAllowed(origin, undefined));
       },
+      credentials: true,
     }),
   );
-  app.use(express.json({ limit: "32kb" }));
+
   app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (typeof origin === "string" && !corsOriginAllowed(origin, req.headers.host)) {
@@ -42,28 +56,50 @@ export async function createApp(store = new PlaybookStore()) {
     next();
   });
 
-  const hits = new Map<string, { count: number; resetAt: number }>();
   app.use((req, res, next) => {
-    if (!req.path.startsWith("/api/coach") && !req.path.startsWith("/api/playbooks")) {
+    if (!req.path.startsWith("/api/coach") && !req.path.startsWith("/api/playbooks") && !req.path.startsWith("/api/admin")) {
       next();
       return;
     }
-    const key = `${req.ip ?? "unknown"}:${req.path.startsWith("/api/playbooks") ? "playbooks" : "coach"}`;
-    const now = Date.now();
-    const current = hits.get(key);
-    if (!current || current.resetAt < now) {
-      hits.set(key, { count: 1, resetAt: now + 60_000 });
-      next();
-      return;
-    }
-    current.count += 1;
-    const limit = req.path.startsWith("/api/playbooks") && req.method !== "GET" ? 30 : 120;
-    if (current.count > limit) {
-      res.status(429).json({ error: "Too many requests" });
-      return;
-    }
-    next();
+    const bucket = req.path.startsWith("/api/playbooks") || req.path.startsWith("/api/admin") ? "playbooks" : "coach";
+    const key = `${req.ip ?? "unknown"}:${bucket}`;
+    const limit = bucket === "playbooks" && req.method !== "GET" ? 30 : 120;
+    void takeRateLimit(key, limit)
+      .then((allowed) => {
+        if (!allowed) {
+          res.status(429).json({ error: "Too many requests" });
+          return;
+        }
+        next();
+      })
+      .catch(() => {
+        res.status(500).json({ error: "Could not check request limits" });
+      });
   });
+
+  app.post(
+    "/api/coach/transcribe",
+    express.raw({ type: ["audio/*", "application/octet-stream"], limit: "1mb" }),
+    async (req, res) => {
+      if (!(await canUsePaidAi(req))) {
+        res.status(401).json({ error: "A verified Follow Up Boss session or team admin sign-in is required." });
+        return;
+      }
+      if (!deepgramConfigured()) {
+        res.status(503).json({ error: "Speech transcription is not configured." });
+        return;
+      }
+      const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const text = await transcribeWithDeepgram(audio, String(req.headers["content-type"] ?? "audio/webm"));
+      if (!text) {
+        res.status(502).json({ error: "Could not transcribe that audio." });
+        return;
+      }
+      res.json({ text });
+    },
+  );
+
+  app.use(express.json({ limit: "32kb" }));
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -83,6 +119,52 @@ export async function createApp(store = new PlaybookStore()) {
 
   app.get("/api/demo-scripts", (_req, res) => {
     res.json(DEMO_SCENARIOS);
+  });
+
+  app.post("/api/fub/session", (req, res) => {
+    const context = typeof req.body?.context === "string" ? req.body.context : "";
+    const signature = typeof req.body?.signature === "string" ? req.body.signature : "";
+    const secret = fubEmbeddedSecret();
+    if (!secret) {
+      res.json({ verified: false, reason: "Embedded app secret is not configured." });
+      return;
+    }
+    if (!verifyFubSignature(context, signature, secret)) {
+      res.status(401).json({ error: "Follow Up Boss signature is invalid." });
+      return;
+    }
+    const token = issueSessionToken("fub");
+    setSessionCookie(req, res, token, "fub");
+    res.json({ verified: true, token });
+  });
+
+  app.get("/api/admin/session", async (req, res) => {
+    res.json({
+      admin: await isTeamAdmin(req),
+      passwordConfigured: Boolean(process.env.TEAM_ADMIN_PASSWORD?.trim()),
+      passwordSession: isAdminSession(req),
+    });
+  });
+
+  app.post("/api/admin/login", (req, res) => {
+    const expected = process.env.TEAM_ADMIN_PASSWORD?.trim() ?? "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!expected) {
+      res.status(503).json({ error: "Team admin sign-in is not configured." });
+      return;
+    }
+    if (!password || !passwordsMatch(password, expected)) {
+      res.status(401).json({ error: "That team password did not match." });
+      return;
+    }
+    const token = issueSessionToken("admin");
+    setSessionCookie(req, res, token, "admin");
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/logout", (req, res) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
   });
 
   app.get("/api/playbooks", (_req, res) => {
@@ -158,38 +240,57 @@ export async function createApp(store = new PlaybookStore()) {
     });
   });
 
-  app.post("/api/coach/start", (req, res) => {
+  app.post("/api/coach/start", async (req, res) => {
     try {
       const body = req.body as ClientMessage;
       if (!body || body.type !== "session.start") {
         res.status(400).json({ error: "session.start is required" });
         return;
       }
-      res.json(httpCoach.start(body));
+      res.json(await httpCoach.start(body, { allowPaidAi: await canUsePaidAi(req) }));
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : "Could not start coaching" });
     }
   });
 
-  app.post("/api/coach/:sessionId/message", (req, res) => {
+  app.post("/api/coach/:sessionId/message", async (req, res) => {
     try {
-      const events = httpCoach.dispatch(req.params.sessionId, req.body as ClientMessage);
+      const events = await httpCoach.dispatch(req.params.sessionId, req.body as ClientMessage, {
+        allowPaidAi: await canUsePaidAi(req),
+      });
       res.json({ events });
     } catch (error) {
       res.status(404).json({ error: error instanceof Error ? error.message : "Unknown coaching session" });
     }
   });
 
-  app.get("/api/coach/:sessionId/events", (req, res) => {
+  app.get("/api/coach/:sessionId/events", async (req, res) => {
     const after = Number(req.query.after ?? 0);
+    const options = { allowPaidAi: await canUsePaidAi(req) };
     if (req.headers.accept?.includes("text/event-stream")) {
-      httpCoach.attach(req.params.sessionId, res);
+      await httpCoach.attach(req.params.sessionId, res, options);
       return;
     }
-    res.json({ events: httpCoach.eventsSince(req.params.sessionId, Number.isFinite(after) ? after : 0) });
+    const events = await httpCoach.eventsSince(req.params.sessionId, Number.isFinite(after) ? after : 0, options);
+    if (!(await hub.eventsFor(req.params.sessionId))) {
+      res.status(404).json({ error: "Unknown coaching session" });
+      return;
+    }
+    res.json({ events });
   });
 
   app.get("/api/extension/download", (_req, res) => {
+    const zipCandidates = [
+      path.resolve(here, "../../../public/unify-call-coach-extension.zip"),
+      path.resolve(process.cwd(), "public/unify-call-coach-extension.zip"),
+    ];
+    const zipFile = zipCandidates.find((candidate) => existsSync(candidate));
+    if (zipFile) {
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", 'attachment; filename="unify-call-coach-extension.zip"');
+      res.sendFile(zipFile);
+      return;
+    }
     const dist = [
       path.resolve(here, "../../extension/dist"),
       path.resolve(process.cwd(), "apps/extension/dist"),
@@ -200,7 +301,7 @@ export async function createApp(store = new PlaybookStore()) {
     }
     const zip = zipDirectory(dist);
     res.setHeader("Content-Type", "application/zip");
-    res.setHeader("Content-Disposition", 'attachment; filename="unify-fub-call-coach-extension.zip"');
+    res.setHeader("Content-Disposition", 'attachment; filename="unify-call-coach-extension.zip"');
     res.send(zip);
   });
 
@@ -222,6 +323,12 @@ export async function createApp(store = new PlaybookStore()) {
         "script-src 'self' https://eia.followupboss.com; frame-ancestors 'self' https://*.followupboss.com https://app.followupboss.com",
       );
       res.removeHeader("X-Frame-Options");
+      const context = typeof req.query.context === "string" ? req.query.context : "";
+      const signature = typeof req.query.signature === "string" ? req.query.signature : "";
+      const secret = fubEmbeddedSecret();
+      if (secret && verifyFubSignature(context, signature, secret)) {
+        setSessionCookie(req, res, issueSessionToken("fub"), "fub");
+      }
       try {
         const html = readFileSync(indexFile, "utf8").replace(
           "</body>",
@@ -248,6 +355,7 @@ export async function createApp(store = new PlaybookStore()) {
       return;
     }
     let sessionId: string | undefined;
+    let queue = Promise.resolve();
     const send = (message: unknown) => {
       if (socket.readyState === socket.OPEN) {
         socket.send(JSON.stringify(message));
@@ -255,25 +363,30 @@ export async function createApp(store = new PlaybookStore()) {
     };
 
     socket.on("message", (data) => {
-      try {
-        const raw = String(data);
-        if (raw.length > 16 * 1024) {
-          send({ type: "error", message: "Message too large" });
-          return;
+      queue = queue.then(async () => {
+        try {
+          const raw = String(data);
+          if (raw.length > 16 * 1024) {
+            send({ type: "error", message: "Message too large" });
+            return;
+          }
+          const parsed = JSON.parse(raw) as { clientType?: unknown };
+          if (!parsed || typeof parsed !== "object") {
+            send({ type: "error", message: "Invalid message" });
+            return;
+          }
+          if ("clientType" in parsed && parsed.clientType && !isClientType(parsed.clientType)) {
+            send({ type: "error", message: "Unsupported clientType", code: "bad_client" });
+            return;
+          }
+          sessionId = await hub.handle(parsed, send, sessionId, {
+            demoTimers: true,
+            allowPaidAi: await canUsePaidAi(req),
+          });
+        } catch {
+          send({ type: "error", message: "Malformed JSON" });
         }
-        const parsed = JSON.parse(raw) as { clientType?: unknown };
-        if (!parsed || typeof parsed !== "object") {
-          send({ type: "error", message: "Invalid message" });
-          return;
-        }
-        if ("clientType" in parsed && parsed.clientType && !isClientType(parsed.clientType)) {
-          send({ type: "error", message: "Unsupported clientType", code: "bad_client" });
-          return;
-        }
-        sessionId = hub.handle(parsed, send, sessionId);
-      } catch {
-        send({ type: "error", message: "Malformed JSON" });
-      }
+      });
     });
 
     socket.on("close", () => hub.disconnect(sessionId));

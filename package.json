@@ -12,7 +12,7 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension && node scripts/copy-public.mjs && node scripts/migrate.mjs",
+    "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server && npm run build -w apps/extension && node scripts/copy-public.mjs && node scripts/zip-extension.mjs && node scripts/migrate.mjs",
     "start": "npm run start -w apps/server",
     "dev": "npm run dev -w apps/server",
     "typecheck": "npm run build -w packages/shared && npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web && npm run typecheck -w apps/extension",

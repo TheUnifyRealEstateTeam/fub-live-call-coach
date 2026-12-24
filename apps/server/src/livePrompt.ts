@@ -22,7 +22,11 @@ const LABELS: Record<string, string> = {
 };
 
 function firstTwoSentences(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
+  const clean = text
+    .replace(/\[Your Name\]/g, "your Unify teammate")
+    .replace(/\[Name\]/g, "there")
+    .replace(/\s+/g, " ")
+    .trim();
   const parts = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [clean];
   return parts
     .slice(0, 2)

@@ -433,6 +433,10 @@ function PlaybookManager() {
   const [selected, setSelected] = useState<Playbook | null>(null);
   const [draft, setDraft] = useState<Partial<Playbook>>(emptyDraft());
   const [feedback, setFeedback] = useState("");
+  const [adminReady, setAdminReady] = useState(false);
+  const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [passwordSession, setPasswordSession] = useState(false);
+  const [password, setPassword] = useState("");
 
   async function refresh() {
     const data = (await fetch("/api/playbooks").then((r) => r.json())) as Playbook[];
@@ -441,7 +445,32 @@ function PlaybookManager() {
 
   useEffect(() => {
     void refresh();
+    void fetch("/api/admin/session", { credentials: "include" })
+      .then((response) => response.json())
+      .then((data: { admin?: boolean; passwordConfigured?: boolean; passwordSession?: boolean }) => {
+        setAdminReady(Boolean(data.admin));
+        setPasswordConfigured(Boolean(data.passwordConfigured));
+        setPasswordSession(Boolean(data.passwordSession));
+      })
+      .catch(() => undefined);
   }, []);
+
+  async function signIn() {
+    const response = await fetch("/api/admin/login", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!response.ok) {
+      setFeedback("Team admin sign-in failed.");
+      return;
+    }
+    setAdminReady(true);
+    setPasswordSession(true);
+    setPassword("");
+    setFeedback("Signed in. Playbook edits are unlocked.");
+  }
 
   function edit(item: Playbook) {
     setSelected(item);
@@ -459,6 +488,7 @@ function PlaybookManager() {
     const method = selected ? "PUT" : "POST";
     const res = await fetch(url, {
       method,
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -503,6 +533,20 @@ function PlaybookManager() {
       </aside>
       <section className="panel editor">
         <h2>{selected ? "Edit playbook" : "New playbook"}</h2>
+        {passwordConfigured && !passwordSession && (
+          <label>
+            Team admin password
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+            />
+            <button className="primary" onClick={() => void signIn()}>
+              Sign in to edit
+            </button>
+          </label>
+        )}
         {feedback && <p className="ok">{feedback}</p>}
         <label>
           Name
