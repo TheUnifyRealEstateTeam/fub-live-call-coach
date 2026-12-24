@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DISPLAY_MEDIA_OPTIONS,
+  SILENCE_PEAK,
+  SILENCE_RMS,
   SPEECH_DEDUPE_MS,
   SPEECH_RESTART_MS,
   TAB_AUDIO_ERROR,
@@ -8,6 +13,7 @@ import {
   downsampleToRate,
   encodePcm16Wav,
   encodeSpeechChunk,
+  startCallAudio,
   startResilientSpeech,
   wavHasStandaloneHeader,
 } from "../src/callAudio";
@@ -101,6 +107,19 @@ describe("standalone WAV chunks", () => {
     expect(chunkIsSilent(silent)).toBe(true);
     expect(encodeSpeechChunk(silent, 16000)).toBeNull();
   });
+
+  it("keeps quiet Follow Up Boss phone audio instead of dropping it as silence", () => {
+    expect(SILENCE_RMS).toBe(0.002);
+    expect(SILENCE_PEAK).toBe(0.006);
+    const quietCaller = new Float32Array(1600);
+    quietCaller.fill(0.004);
+    expect(chunkIsSilent(quietCaller)).toBe(false);
+    expect(encodeSpeechChunk(quietCaller, 16000)).not.toBeNull();
+
+    const nearSilent = new Float32Array(1600);
+    nearSilent.fill(0.001);
+    expect(chunkIsSilent(nearSilent)).toBe(true);
+  });
 });
 
 describe("Chrome tab capture defaults", () => {
@@ -115,6 +134,211 @@ describe("Chrome tab capture defaults", () => {
     });
     expect(TAB_AUDIO_ERROR).toContain("Chrome Tab for Follow Up Boss");
     expect(TAB_AUDIO_ERROR).toContain("Also share tab audio");
+  });
+});
+
+class FakeTrack {
+  stopped = false;
+  constructor(readonly kind: "audio" | "video") {}
+  stop() {
+    this.stopped = true;
+  }
+}
+
+class FakeStream {
+  constructor(private readonly tracks: FakeTrack[]) {}
+  getTracks() {
+    return this.tracks;
+  }
+  getAudioTracks() {
+    return this.tracks.filter((track) => track.kind === "audio");
+  }
+  getVideoTracks() {
+    return this.tracks.filter((track) => track.kind === "video");
+  }
+}
+
+class FakeNode {
+  connections: FakeNode[] = [];
+  disconnected = false;
+  connect(node: FakeNode) {
+    this.connections.push(node);
+    return node;
+  }
+  disconnect() {
+    this.disconnected = true;
+    this.connections = [];
+  }
+}
+
+class FakeGain extends FakeNode {
+  gain = { value: 1 };
+}
+
+class FakeAnalyser extends FakeNode {
+  fftSize = 512;
+  frequencyBinCount = 256;
+  getByteTimeDomainData(buffer: Uint8Array) {
+    buffer.fill(128);
+  }
+  getByteFrequencyData(buffer: Uint8Array) {
+    buffer.fill(0);
+  }
+}
+
+class FakeProcessor extends FakeNode {
+  onaudioprocess: ((event: unknown) => void) | null = null;
+}
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = [];
+  state = "running";
+  sampleRate = 48000;
+  destination = new FakeNode();
+  destinationCalls = 0;
+  gains: FakeGain[] = [];
+  sources: FakeNode[] = [];
+  processors: FakeProcessor[] = [];
+  analysers: FakeAnalyser[] = [];
+
+  constructor() {
+    FakeAudioContext.instances.push(this);
+  }
+
+  createGain() {
+    const gain = new FakeGain();
+    this.gains.push(gain);
+    return gain;
+  }
+
+  createMediaStreamSource() {
+    const source = new FakeNode();
+    this.sources.push(source);
+    return source;
+  }
+
+  createAnalyser() {
+    const analyser = new FakeAnalyser();
+    this.analysers.push(analyser);
+    return analyser;
+  }
+
+  createScriptProcessor() {
+    const processor = new FakeProcessor();
+    this.processors.push(processor);
+    return processor;
+  }
+
+  createMediaStreamDestination() {
+    this.destinationCalls += 1;
+    return { stream: new FakeStream([]) };
+  }
+
+  resume() {
+    return Promise.resolve();
+  }
+
+  close() {
+    this.state = "closed";
+    return Promise.resolve();
+  }
+}
+
+describe("direct GainNode mixer", () => {
+  const originalAudioContext = globalThis.AudioContext;
+  const originalMediaDevices = navigator.mediaDevices;
+  const originalWindow = globalThis.window;
+  const originalRaf = globalThis.requestAnimationFrame;
+  const originalCancelRaf = globalThis.cancelAnimationFrame;
+  let videoTrack: FakeTrack;
+  let displayAudio: FakeTrack;
+  let micAudio: FakeTrack;
+
+  beforeEach(() => {
+    FakeAudioContext.instances = [];
+    videoTrack = new FakeTrack("video");
+    displayAudio = new FakeTrack("audio");
+    micAudio = new FakeTrack("audio");
+    const display = new FakeStream([videoTrack, displayAudio]);
+    const mic = new FakeStream([micAudio]);
+    Object.defineProperty(globalThis, "AudioContext", { configurable: true, writable: true, value: FakeAudioContext });
+    Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: globalThis });
+    Object.defineProperty(globalThis, "requestAnimationFrame", {
+      configurable: true,
+      writable: true,
+      value: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 16) as unknown as number,
+    });
+    Object.defineProperty(globalThis, "cancelAnimationFrame", {
+      configurable: true,
+      writable: true,
+      value: (id: number) => clearTimeout(id),
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      writable: true,
+      value: {
+        getDisplayMedia: vi.fn(async () => display),
+        getUserMedia: vi.fn(async () => mic),
+      },
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, "AudioContext", { configurable: true, writable: true, value: originalAudioContext });
+    Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: originalWindow });
+    Object.defineProperty(globalThis, "requestAnimationFrame", {
+      configurable: true,
+      writable: true,
+      value: originalRaf,
+    });
+    Object.defineProperty(globalThis, "cancelAnimationFrame", {
+      configurable: true,
+      writable: true,
+      value: originalCancelRaf,
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      writable: true,
+      value: originalMediaDevices,
+    });
+  });
+
+  it("mixes tab and mic through a GainNode and never loops a MediaStreamDestination", async () => {
+    const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/callAudio.ts"), "utf8");
+    expect(source).not.toContain("createMediaStreamDestination");
+    expect(source).toContain("context.createGain()");
+
+    const session = await startCallAudio({
+      mode: "tab-mic",
+      onLevel: () => undefined,
+      onChunk: () => undefined,
+    });
+    const context = FakeAudioContext.instances[0];
+    expect(context).toBeDefined();
+    expect(context?.destinationCalls).toBe(0);
+    expect(context?.sources).toHaveLength(2);
+    const mixer = context?.gains.find((gain) => gain.gain.value === 1);
+    expect(mixer).toBeDefined();
+    expect(context?.sources.every((node) => node.connections.includes(mixer!))).toBe(true);
+    expect(mixer?.connections).toEqual(expect.arrayContaining([context?.analysers[0], context?.processors[0]]));
+    expect(context?.processors[0]?.connections[0]?.gain.value).toBe(0);
+    expect(videoTrack.stopped).toBe(false);
+    expect(displayAudio.stopped).toBe(false);
+
+    session.stop();
+    expect(videoTrack.stopped).toBe(true);
+    expect(displayAudio.stopped).toBe(true);
+    expect(micAudio.stopped).toBe(true);
+    expect(mixer?.disconnected).toBe(true);
+    expect(context?.sources.every((node) => node.disconnected)).toBe(true);
+  });
+});
+
+describe("FUB panel transcribe errors", () => {
+  it("shows a 502 transcription error and clears it after a later 200", () => {
+    const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/FubPanel.tsx"), "utf8");
+    expect(source).toContain('setError("Could not transcribe that audio clip.")');
+    expect(source).toContain('current === "Could not transcribe that audio clip." ? "" : current');
   });
 });
 

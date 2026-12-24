@@ -10,8 +10,8 @@ export interface SpeechSession {
 
 export const CHUNK_MS = 2500;
 export const TARGET_SAMPLE_RATE = 16000;
-export const SILENCE_RMS = 0.012;
-export const SILENCE_PEAK = 0.02;
+export const SILENCE_RMS = 0.002;
+export const SILENCE_PEAK = 0.006;
 export const BAR_COUNT = 7;
 export const SPEECH_RESTART_MS = 250;
 export const SPEECH_DEDUPE_MS = 3000;
@@ -147,25 +147,43 @@ function mixToMono(buffer: AudioBuffer): Float32Array {
 }
 
 async function openCapture(mode: CaptureMode): Promise<{
-  mixed: MediaStream;
+  mixer: GainNode;
+  sourceNodes: MediaStreamAudioSourceNode[];
   sources: MediaStream[];
   context: AudioContext;
 }> {
   const context = new AudioContext();
+  const mixer = context.createGain();
+  mixer.gain.value = 1;
+  const sourceNodes: MediaStreamAudioSourceNode[] = [];
+  const connectStream = (stream: MediaStream) => {
+    const node = context.createMediaStreamSource(stream);
+    node.connect(mixer);
+    sourceNodes.push(node);
+  };
+
   if (mode === "mic") {
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-    return { mixed: mic, sources: [mic], context };
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      connectStream(mic);
+      return { mixer, sourceNodes, sources: [mic], context };
+    } catch (error) {
+      await context.close();
+      throw error;
+    }
   }
 
   if (!navigator.mediaDevices?.getDisplayMedia) {
     await context.close();
     throw new Error("This browser cannot capture Follow Up Boss tab audio.");
   }
-  const display = await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS);
-  display.getVideoTracks().forEach((track) => {
-    track.stop();
-    display.removeTrack(track);
-  });
+  let display: MediaStream;
+  try {
+    display = await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS);
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
   if (display.getAudioTracks().length === 0) {
     stopTracks(display);
     await context.close();
@@ -179,19 +197,15 @@ async function openCapture(mode: CaptureMode): Promise<{
     // Tab audio alone still hears the client; mic is added when permission is granted.
   }
 
-  const destination = context.createMediaStreamDestination();
-  for (const stream of sources) {
-    context.createMediaStreamSource(stream).connect(destination);
-  }
-  return { mixed: destination.stream, sources, context };
+  for (const stream of sources) connectStream(stream);
+  return { mixer, sourceNodes, sources, context };
 }
 
 function startWavCapture(
   context: AudioContext,
-  mixed: MediaStream,
+  mixer: GainNode,
   onChunk: (blob: Blob) => void,
 ): { stop: () => void } {
-  const source = context.createMediaStreamSource(mixed);
   const processor = context.createScriptProcessor(4096, 1, 1);
   const mute = context.createGain();
   mute.gain.value = 0;
@@ -230,7 +244,7 @@ function startWavCapture(
     flush(false);
   };
 
-  source.connect(processor);
+  mixer.connect(processor);
   processor.connect(mute);
   mute.connect(context.destination);
 
@@ -238,7 +252,6 @@ function startWavCapture(
     stop() {
       processor.onaudioprocess = null;
       try {
-        source.disconnect();
         processor.disconnect();
         mute.disconnect();
       } catch {
@@ -257,7 +270,7 @@ export async function startCallAudio(options: {
   if (capture.context.state === "suspended") await capture.context.resume();
   const analyser = capture.context.createAnalyser();
   analyser.fftSize = 512;
-  capture.context.createMediaStreamSource(capture.mixed).connect(analyser);
+  capture.mixer.connect(analyser);
   const timeDomain = new Uint8Array(new ArrayBuffer(analyser.fftSize));
   const frequencies = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
 
@@ -269,14 +282,26 @@ export async function startCallAudio(options: {
   };
   raf = window.requestAnimationFrame(tick);
 
-  const wav = startWavCapture(capture.context, capture.mixed, options.onChunk);
+  const wav = startWavCapture(capture.context, capture.mixer, options.onChunk);
 
   return {
     stop() {
       window.cancelAnimationFrame(raf);
       wav.stop();
+      capture.sourceNodes.forEach((node) => {
+        try {
+          node.disconnect();
+        } catch {
+          // Nodes may already be disconnected when the context closes.
+        }
+      });
+      try {
+        capture.mixer.disconnect();
+        analyser.disconnect();
+      } catch {
+        // Nodes may already be disconnected when the context closes.
+      }
       capture.sources.forEach((stream) => stopTracks(stream));
-      stopTracks(capture.mixed);
       void capture.context.close();
       options.onLevel(Array.from({ length: BAR_COUNT }, () => 0));
     },

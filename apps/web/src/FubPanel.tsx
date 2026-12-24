@@ -372,8 +372,13 @@ export function FubPanel() {
         if (!recognitionRef.current && captureModeRef.current === "mic") startSpeechFallback();
         return;
       }
+      if (response.status === 502) {
+        setError("Could not transcribe that audio clip.");
+        return;
+      }
       if (!response.ok) return;
       const data = (await response.json()) as { text?: string };
+      setError((current) => (current === "Could not transcribe that audio clip." ? "" : current));
       if (data.text) await sendLine(data.text, speaker);
     } catch {
       if (!recognitionRef.current && captureModeRef.current === "mic") startSpeechFallback();
