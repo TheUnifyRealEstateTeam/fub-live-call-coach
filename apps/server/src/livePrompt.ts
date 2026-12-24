@@ -19,12 +19,41 @@ const LABELS: Record<string, string> = {
   discovery: "Keep Listening",
   appointment: "Set Appointment",
   open: "Call Opening",
+  "buyer-framework": "Buyer Qualify",
+  "objection-framework": "Handle Objection",
+  "buyer-lead-source": "Buyer First Call",
+  "buyer-close": "Buyer Consult",
+  "buyer-agency": "Buyer Agreement",
+  "seller-framework": "Seller Discovery",
+  "seller-cash-offer": "Cash Offer",
+  "seller-investor": "Investor Lead",
+  "seller-probate": "Probate / Estate",
+  "open-house": "Open House",
+  sphere: "Sphere / Referral",
+  "listing-appointment": "Listing Consult",
+  "buyer-agent": "Buyer Has Agent",
+  "lead-source-question": "Lead Source Ask",
+  "already-bought": "Already Bought",
+  browsing: "Just Browsing",
+  busy: "Can't Talk Now",
+  proxy: "Looking for Other",
+  "buyer-finance": "Buyer Financing",
+  "buyer-decision": "Buyer Decision",
+  "seller-activity": "No Offers Yet",
+  credibility: "Need to Think",
 };
 
 function firstTwoSentences(text: string): string {
   const clean = text
     .replace(/\[Your Name\]/g, "your Unify teammate")
     .replace(/\[Name\]/g, "there")
+    .replace(/\[Area\]/g, "the area")
+    .replace(/\[Town\]/g, "town")
+    .replace(/\[Address\]/g, "that home")
+    .replace(/\[Colleague\]/g, "your teammate")
+    .replace(/\[Your Number\]/g, "(609) 757-9647")
+    .replace(/\[ISA\]/g, "your Unify teammate")
+    .replace(/\[[^\]]+\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   const parts = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [clean];

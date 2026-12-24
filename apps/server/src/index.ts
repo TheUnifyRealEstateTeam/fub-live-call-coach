@@ -11,7 +11,7 @@ import { ensureSchema } from "./db.js";
 import { DEMO_SCENARIOS } from "./demoScripts.js";
 import { verifyFubSignature, fubEmbeddedSecret } from "./fubSignature.js";
 import { HttpCoach } from "./httpCoach.js";
-import { deepgramConfigured, transcribeWithDeepgram } from "./optionalAi.js";
+import { deepgramConfigured, languageModelConfigured, transcribeWithDeepgram } from "./optionalAi.js";
 import { PlaybookStore } from "./playbookStore.js";
 import { takeRateLimit } from "./rateLimit.js";
 import { canUsePaidAi, isTeamAdmin, requireViewer } from "./requireViewer.js";
@@ -105,6 +105,14 @@ export async function createApp(store = new PlaybookStore()) {
     res.json({
       ok: true,
       service: "unify-live-call-coach",
+    });
+  });
+
+  app.get("/api/coach/status", async (req, res) => {
+    const aiRefinement = languageModelConfigured() && (await canUsePaidAi(req));
+    res.json({
+      aiRefinement,
+      mode: aiRefinement ? "ai-refinement" : "saved-scripts",
     });
   });
 
