@@ -79,6 +79,16 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color:
 .say-badge.red { background: #d7263d; }
 .say-badge.amber { background: #e0b15a; color: #1a1204; }
 .listen-status { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.level-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; margin-left: 2px; }
+.level-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #3dd68c;
+  transform-origin: bottom center;
+  opacity: 0.85;
+}
+.compact-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.35; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #5c6b7e; display: inline-block; }
 .dot.on { background: #3dd68c; }
 .fub-embed { max-width: 320px; margin: 0 auto; padding: 10px; }

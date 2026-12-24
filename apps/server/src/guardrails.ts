@@ -93,3 +93,13 @@ export function isHardNo(text: string): boolean {
   const t = normalizeUtterance(text);
   return /^(no|nope|not interested|no thanks|no thank you)([.!]|$)/.test(t) || t === "not interested";
 }
+
+export function isTimingUtterance(text: string): boolean {
+  const t = normalizeUtterance(text);
+  return (
+    /\b((don't|do not|didn't|did not|dont|didnt) want to sell( now| right now| yet)?)\b/.test(t) ||
+    /\bnot looking to sell (right now|now|yet)\b/.test(t) ||
+    /\bnot ready to sell\b/.test(t) ||
+    /\bnot ready( yet| right now)?\b/.test(t)
+  );
+}

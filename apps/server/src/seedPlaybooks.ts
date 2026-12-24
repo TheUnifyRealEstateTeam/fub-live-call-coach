@@ -350,6 +350,7 @@ export const CORE_SEED_PLAYBOOKS: Playbook[] = [
     frameworkStep: "Timeline",
     triggers: [
       "not ready",
+      "not ready to sell",
       "next year",
       "wait for the market",
       "not in any big hurry",
@@ -359,6 +360,14 @@ export const CORE_SEED_PLAYBOOKS: Playbook[] = [
       "next summer",
       "no rush",
       "not in any hurry",
+      "don't want to sell",
+      "didn't want to sell",
+      "do not want to sell",
+      "did not want to sell",
+      "don't want to sell now",
+      "didn't want to sell now",
+      "not looking to sell right now",
+      "not looking to sell now",
     ],
     responses: [
       "Totally fair — a lot of people feel that way at first. Just so I understand, what's the main thing you're waiting on before making a move?",

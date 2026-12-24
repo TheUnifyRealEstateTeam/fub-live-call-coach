@@ -104,6 +104,66 @@ describe("team admin and paid AI gates", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refines a verified Follow Up Boss session when an AI key is present", async () => {
+    process.env.OPENAI_API_KEY = "sk-test";
+    process.env.FUB_EMBEDDED_APP_SECRET = "embedded-secret";
+    process.env.SESSION_SECRET = "session-secret";
+    const fetchMock = vi.fn();
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("https://api.openai.com")) {
+        fetchMock(url);
+        return Promise.resolve(
+          new Response(JSON.stringify({ choices: [{ message: { content: "Totally fair. What are you waiting on?" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return realFetch(input, init);
+    });
+    const port = await startServer();
+    const context = Buffer.from(JSON.stringify({ person: { id: 1, firstName: "Pat", lastName: "Lee" } }), "utf8").toString(
+      "base64",
+    );
+    const session = await fetch(`http://127.0.0.1:${port}/api/fub/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context, signature: signFubContext(context, "embedded-secret") }),
+    });
+    const auth = (await session.json()) as { token: string };
+    const started = await fetch(`http://127.0.0.1:${port}/api/coach/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Unify-Session": auth.token },
+      body: JSON.stringify({
+        type: "session.start",
+        clientType: "web-dashboard",
+        mode: "live-mic",
+        state: "NJ",
+      }),
+    });
+    const body = (await started.json()) as { sessionId: string };
+    const coached = await fetch(`http://127.0.0.1:${port}/api/coach/${body.sessionId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Unify-Session": auth.token },
+      body: JSON.stringify({
+        type: "transcript.utterance",
+        sessionId: body.sessionId,
+        text: "didn't want to sell now",
+        speaker: "lead",
+        isFinal: true,
+      }),
+    });
+    const payload = (await coached.json()) as {
+      events: Array<{ type: string; card?: { sayLine?: string; category?: string } }>;
+    };
+    const card = payload.events.find((event) => event.type === "coaching.card")?.card;
+    expect(card?.category).toBe("timing");
+    expect(card?.sayLine).toBe("Totally fair. What are you waiting on?");
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
   it("issues a Follow Up Boss session only for a valid signature", async () => {
     process.env.FUB_EMBEDDED_APP_SECRET = "embedded-secret";
     process.env.SESSION_SECRET = "session-secret";
