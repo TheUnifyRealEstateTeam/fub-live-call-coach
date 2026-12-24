@@ -79,7 +79,7 @@ export async function createApp(store = new PlaybookStore()) {
 
   app.post(
     "/api/coach/transcribe",
-    express.raw({ type: ["audio/*", "application/octet-stream"], limit: "1mb" }),
+    express.raw({ type: ["audio/*", "application/octet-stream"], limit: "2mb" }),
     async (req, res) => {
       if (!(await canUsePaidAi(req))) {
         res.status(401).json({ error: "A verified Follow Up Boss session or team admin sign-in is required." });
@@ -90,7 +90,7 @@ export async function createApp(store = new PlaybookStore()) {
         return;
       }
       const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const text = await transcribeWithDeepgram(audio, String(req.headers["content-type"] ?? "audio/webm"));
+      const text = await transcribeWithDeepgram(audio, String(req.headers["content-type"] ?? "audio/wav"));
       if (!text) {
         res.status(502).json({ error: "Could not transcribe that audio." });
         return;
@@ -144,6 +144,13 @@ export async function createApp(store = new PlaybookStore()) {
       return;
     }
     if (!verifyFubSignature(rawContext, rawSignature, secret) && !verifyFubSignature(context, signature, secret)) {
+      console.warn("FUB signature verification failed", {
+        contextLen: rawContext.length,
+        sigLen: rawSignature.length,
+        secretLen: secret.length,
+        hasSpace: rawContext.includes(" ") || rawSignature.includes(" "),
+        hasPlus: rawContext.includes("+") || rawSignature.includes("+"),
+      });
       res.status(401).json({ error: "Follow Up Boss signature is invalid." });
       return;
     }
@@ -173,7 +180,7 @@ export async function createApp(store = new PlaybookStore()) {
     }
     const token = issueSessionToken("admin");
     setSessionCookie(req, res, token, "admin");
-    res.json({ ok: true });
+    res.json({ ok: true, token });
   });
 
   app.post("/api/admin/logout", (req, res) => {

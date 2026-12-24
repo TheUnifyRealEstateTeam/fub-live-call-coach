@@ -8,7 +8,13 @@ import {
   type UsState,
 } from "@unify/shared";
 import { CoachClient, getCoachSessionToken, restoreCoachSessionTokenFromHash, setCoachSessionToken } from "./coachClient";
-import { startCallAudio, startResilientSpeech, type CallAudioSession, type CaptureMode } from "./callAudio";
+import {
+  startCallAudio,
+  startResilientSpeech,
+  type CallAudioSession,
+  type CaptureMode,
+  type SpeechSession,
+} from "./callAudio";
 import { SayCard } from "./SayCard";
 
 const QUICK_OBJECTIONS: Array<{ label: string; line: string }> = [
@@ -94,10 +100,14 @@ export function FubPanel() {
   const [typed, setTyped] = useState("");
   const [aiRefinement, setAiRefinement] = useState(false);
   const [transcription, setTranscription] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [levels, setLevels] = useState<number[]>(EMPTY_BARS);
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
   const clientRef = useRef<CoachClient | null>(null);
   const sessionRef = useRef<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const recognitionRef = useRef<SpeechSession | null>(null);
   const audioRef = useRef<CallAudioSession | null>(null);
   const listeningRef = useRef(false);
   const captureModeRef = useRef<CaptureMode>("mic");
@@ -112,9 +122,10 @@ export function FubPanel() {
         headers: token ? { "X-Unify-Session": token } : undefined,
       });
       if (!response.ok) return;
-      const data = (await response.json()) as { aiRefinement?: boolean; transcription?: boolean };
+      const data = (await response.json()) as { aiRefinement?: boolean; transcription?: boolean; verified?: boolean };
       setAiRefinement(Boolean(data.aiRefinement));
       setTranscription(Boolean(data.transcription));
+      setVerified(Boolean(data.verified));
       transcriptionRef.current = Boolean(data.transcription);
     } catch {
       undefined;
@@ -236,7 +247,7 @@ export function FubPanel() {
           setStatus("Listening...");
           setListening(true);
         } else {
-          listeningRef.current = false;
+          stopCapture();
         }
       }
     } catch (err) {
@@ -252,35 +263,34 @@ export function FubPanel() {
       return false;
     }
 
-    if (transcriptionRef.current || capture === "tab-mic") {
-      try {
-        audioRef.current = await startCallAudio({
-          mode: capture,
-          onLevel: setLevels,
-          onChunk: (blob) => {
-            void transcribeChunk(blob, capture === "tab-mic" ? "unknown" : "lead");
-          },
-        });
-        if (!transcriptionRef.current) {
-          if (capture === "tab-mic") {
-            setError("Call transcription needs a verified Follow Up Boss session. Mic fallback is listening for now.");
-          }
-          startSpeechFallback();
-        }
-        return true;
-      } catch (err) {
-        if (capture === "tab-mic") {
-          setError(err instanceof Error ? err.message : "Could not capture Follow Up Boss call audio.");
-          return startListening("mic");
-        }
-        if (isMicBlockedError(err) || inEmbeddedFrame()) {
-          handleMicBlocked();
-          return false;
-        }
+    try {
+      audioRef.current = await startCallAudio({
+        mode: capture,
+        onLevel: setLevels,
+        onChunk: (blob) => {
+          if (!transcriptionRef.current) return;
+          void transcribeChunk(blob, capture === "tab-mic" ? "unknown" : "lead");
+        },
+      });
+    } catch (err) {
+      if (capture === "tab-mic") {
+        setError(err instanceof Error ? err.message : "Could not capture Follow Up Boss call audio.");
+        return startListening("mic");
+      }
+      if (isMicBlockedError(err) || inEmbeddedFrame()) {
+        handleMicBlocked();
+        return false;
       }
     }
 
-    return startSpeechFallback();
+    if (!transcriptionRef.current) {
+      if (capture === "tab-mic") {
+        setError("Call transcription needs a verified Follow Up Boss session. Mic fallback is listening for now.");
+      }
+      return startSpeechFallback();
+    }
+    if (!audioRef.current) return startSpeechFallback();
+    return true;
   }
 
   function startSpeechFallback(): boolean {
@@ -304,6 +314,47 @@ export function FubPanel() {
     }
     recognitionRef.current = recognition;
     return true;
+  }
+
+  async function unlockAi(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    const password = unlockPassword.trim();
+    if (!password || unlocking) return;
+    setUnlocking(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/login", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const data = (await response.json()) as { ok?: boolean; token?: string; error?: string };
+      if (!response.ok || !data.token) {
+        setError(data.error || "That team password did not match.");
+        return;
+      }
+      setCoachSessionToken(data.token);
+      setUnlockPassword("");
+      setShowUnlock(false);
+      await refreshStatus();
+      if (listeningRef.current) {
+        const mode = captureModeRef.current;
+        recognitionRef.current?.stop();
+        recognitionRef.current = null;
+        audioRef.current?.stop();
+        audioRef.current = null;
+        const restarted = await startListening(mode);
+        if (restarted) {
+          setStatus("Listening...");
+          setListening(true);
+        }
+      }
+    } catch {
+      setError("Could not unlock AI refinement.");
+    } finally {
+      setUnlocking(false);
+    }
   }
 
   async function transcribeChunk(blob: Blob, speaker: "lead" | "unknown") {
@@ -384,7 +435,33 @@ export function FubPanel() {
           {lead.stage ? ` · ${lead.stage}` : ""}
         </span>
       </header>
-      <p className={`mode-pill${aiRefinement || transcription ? " ai" : ""}`}>{modeLabel}</p>
+      {!verified ? (
+        <div className="unlock-row">
+          <button type="button" className="mode-pill" onClick={() => setShowUnlock((value) => !value)}>
+            {modeLabel}
+          </button>
+          <button type="button" className="linkish unlock-ai" onClick={() => setShowUnlock((value) => !value)}>
+            Unlock AI
+          </button>
+        </div>
+      ) : (
+        <p className={`mode-pill${aiRefinement || transcription ? " ai" : ""}`}>{modeLabel}</p>
+      )}
+      {showUnlock && !verified && (
+        <form className="unlock-form" onSubmit={(event) => void unlockAi(event)}>
+          <input
+            type="password"
+            value={unlockPassword}
+            onChange={(event) => setUnlockPassword(event.target.value)}
+            placeholder="Team password"
+            aria-label="Team password"
+            autoComplete="current-password"
+          />
+          <button type="submit" disabled={unlocking}>
+            {unlocking ? "Unlocking..." : "Unlock"}
+          </button>
+        </form>
+      )}
       {state === "PA" && (
         <label className="consent-check">
           <input

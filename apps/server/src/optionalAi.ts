@@ -121,7 +121,7 @@ export async function transcribeWithDeepgram(audio: Buffer, contentType: string)
       method: "POST",
       headers: {
         Authorization: `Token ${key}`,
-        "Content-Type": contentType || "audio/webm",
+        "Content-Type": contentType || "audio/wav",
       },
       body: audio,
       signal: controller.signal,

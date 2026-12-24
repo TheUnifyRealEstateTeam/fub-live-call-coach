@@ -49,9 +49,18 @@ describe("team admin and paid AI gates", () => {
       body: JSON.stringify({ password: "unify-admin" }),
     });
     expect(login.ok).toBe(true);
+    const loginBody = (await login.json()) as { ok?: boolean; token?: string };
+    expect(loginBody.ok).toBe(true);
+    expect(loginBody.token?.includes(".")).toBe(true);
     const cookie = login.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("unify_session=");
     expect(cookie.toLowerCase()).toContain("httponly");
+
+    const status = await fetch(`http://127.0.0.1:${port}/api/coach/status`, {
+      headers: { "X-Unify-Session": loginBody.token ?? "" },
+    });
+    const payload = (await status.json()) as { verified?: boolean };
+    expect(payload.verified).toBe(true);
 
     const saved = await fetch(`http://127.0.0.1:${port}/api/playbooks`, {
       method: "POST",
@@ -169,12 +178,25 @@ describe("team admin and paid AI gates", () => {
     process.env.SESSION_SECRET = "session-secret";
     const port = await startServer();
     const context = Buffer.from(JSON.stringify({ context: "person" }), "utf8").toString("base64");
+    const warnings: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
     const bad = await fetch(`http://127.0.0.1:${port}/api/fub/session`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ context, signature: "nope" }),
     });
+    console.warn = warn;
     expect(bad.status).toBe(401);
+    const diagnostic = JSON.stringify(warnings);
+    expect(diagnostic).toContain("FUB signature verification failed");
+    expect(diagnostic).toContain("contextLen");
+    expect(diagnostic).toContain("secretLen");
+    expect(diagnostic).not.toContain("embedded-secret");
+    expect(diagnostic).not.toContain(context);
+    expect(diagnostic).not.toContain("nope");
 
     const good = await fetch(`http://127.0.0.1:${port}/api/fub/session`, {
       method: "POST",

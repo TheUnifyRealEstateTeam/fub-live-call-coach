@@ -105,6 +105,13 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color:
   font-size: 11px;
 }
 .mode-pill.ai { color: var(--green); border-color: #2f6d4e; }
+button.mode-pill { background: transparent; cursor: pointer; }
+.unlock-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.unlock-row .mode-pill { margin: 0; }
+.unlock-ai { padding: 0; font-size: 12px; }
+.unlock-form { display: flex; gap: 6px; margin-top: 8px; }
+.unlock-form input { flex: 1; min-width: 0; padding: 7px 8px; font-size: 12px; }
+.unlock-form button { padding: 7px 10px; font-size: 12px; }
 .wide { width: 100%; margin-top: 10px; }
 .consent-check { flex-direction: row; align-items: center; margin-top: 8px; }
 .linkish { background: transparent; border: 0; color: var(--gold); padding: 6px 0; }
