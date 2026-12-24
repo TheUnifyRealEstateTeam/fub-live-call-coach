@@ -16,7 +16,7 @@
     "start": "npm run start -w apps/server",
     "dev": "npm run dev -w apps/server",
     "typecheck": "npm run build -w packages/shared && npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web && npm run typecheck -w apps/extension",
-    "test": "npm run test -w apps/server",
+    "test": "npm run test -w apps/server && npm run test -w apps/web",
     "lint": "npm run typecheck"
   },
   "engines": {

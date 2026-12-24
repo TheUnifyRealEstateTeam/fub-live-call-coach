@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseFubPanelSearch } from "@unify/shared";
+import { fubContextCandidates, parseFubPanelSearch } from "@unify/shared";
 import { createApp } from "../src/index.js";
 import { readFubEmbedAuth, signFubContext, verifyFubSignature } from "../src/fubSignature.js";
 import { PlaybookStore } from "../src/playbookStore.js";
@@ -55,6 +55,16 @@ describe("Follow Up Boss embedded signature", () => {
     expect(verifyFubSignature(context, signature, secret)).toBe(true);
     expect(verifyFubSignature(context.replace(/\+/g, " "), signature, secret)).toBe(true);
     expect(verifyFubSignature(encodeURIComponent(context), signature, secret)).toBe(true);
+  });
+
+  it("accepts URL-safe Base64 and unpadded context candidates", () => {
+    const secret = "embedded-secret";
+    const context = contextWithBase64Symbols();
+    const signature = signFubContext(context, secret);
+    const urlSafe = context.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    expect(fubContextCandidates(urlSafe)).toContain(context);
+    expect(verifyFubSignature(urlSafe, signature, secret)).toBe(true);
+    expect(verifyFubSignature(context.replace(/=+$/g, ""), signature, secret)).toBe(true);
   });
 
   it("reads raw context from the original URL before + becomes a space", () => {

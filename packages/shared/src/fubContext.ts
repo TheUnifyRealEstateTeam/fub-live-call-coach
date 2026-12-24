@@ -46,18 +46,40 @@ export function decodeFubQueryValue(raw: string): string {
   }
 }
 
+function padBase64(value: string): string {
+  return value + "=".repeat((4 - (value.length % 4)) % 4);
+}
+
+function unpadBase64(value: string): string {
+  return value.replace(/=+$/g, "");
+}
+
+function toStandardBase64(value: string): string {
+  return value.replace(/-/g, "+").replace(/_/g, "/");
+}
+
+function toUrlSafeBase64(value: string): string {
+  return value.replace(/\+/g, "-").replace(/\//g, "_");
+}
+
 export function fubContextCandidates(raw: string): string[] {
   const values = new Set<string>();
   const add = (value: string) => {
-    if (value) values.add(value);
+    if (!value) return;
+    values.add(value);
+    values.add(value.replace(/ /g, "+"));
+    values.add(value.replace(/\+/g, " "));
+    const standard = toStandardBase64(value);
+    const urlSafe = toUrlSafeBase64(value);
+    values.add(standard);
+    values.add(urlSafe);
+    values.add(padBase64(standard));
+    values.add(unpadBase64(standard));
+    values.add(padBase64(urlSafe));
+    values.add(unpadBase64(urlSafe));
   };
   add(raw);
-  const decoded = decodeFubQueryValue(raw);
-  add(decoded);
-  add(raw.replace(/ /g, "+"));
-  add(decoded.replace(/ /g, "+"));
-  add(raw.replace(/\+/g, " "));
-  add(decoded.replace(/\+/g, " "));
+  add(decodeFubQueryValue(raw));
   try {
     add(decodeURIComponent(raw));
   } catch {
