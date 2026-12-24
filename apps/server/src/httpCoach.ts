@@ -6,7 +6,12 @@ interface Channel {
   sessionId?: string;
   events: ServerMessage[];
   listeners: Set<(message: ServerMessage) => void>;
+  createdAt: number;
 }
+
+const MAX_SESSIONS = 200;
+const MAX_EVENTS = 200;
+const SESSION_TTL_MS = 30 * 60 * 1000;
 
 export class HttpCoach {
   private channels = new Map<string, Channel>();
@@ -14,8 +19,13 @@ export class HttpCoach {
   constructor(private readonly hub: SessionHub) {}
 
   start(message: ClientMessage): { sessionId: string; events: ServerMessage[] } {
-    const channel: Channel = { events: [], listeners: new Set() };
+    this.sweep();
+    if (this.channels.size >= MAX_SESSIONS) {
+      throw new Error("Too many coaching sessions");
+    }
+    const channel: Channel = { events: [], listeners: new Set(), createdAt: Date.now() };
     const send = (payload: ServerMessage) => {
+      if (channel.events.length >= MAX_EVENTS) return;
       channel.events.push(payload);
       for (const listener of channel.listeners) listener(payload);
     };
@@ -35,6 +45,7 @@ export class HttpCoach {
     }
     const before = channel.events.length;
     this.hub.handle(message, (payload) => {
+      if (channel.events.length >= MAX_EVENTS) return;
       channel.events.push(payload);
       for (const listener of channel.listeners) listener(payload);
     }, sessionId);
@@ -45,6 +56,13 @@ export class HttpCoach {
     const channel = this.channels.get(sessionId);
     if (!channel) return [];
     return channel.events.slice(Math.max(0, after));
+  }
+
+  private sweep(): void {
+    const cutoff = Date.now() - SESSION_TTL_MS;
+    for (const [id, channel] of this.channels) {
+      if (channel.createdAt < cutoff) this.channels.delete(id);
+    }
   }
 
   attach(sessionId: string, res: Response): void {

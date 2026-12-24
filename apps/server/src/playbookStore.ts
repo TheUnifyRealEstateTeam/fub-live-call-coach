@@ -67,6 +67,9 @@ export class PlaybookStore {
     if (this.playbooks.some((item) => item.id === playbook.id)) {
       throw new Error("duplicate_playbook_id");
     }
+    if (this.playbooks.length >= 200) {
+      throw new Error("playbook_limit");
+    }
     this.playbooks.push(playbook);
     await this.persist();
     return playbook;

@@ -137,6 +137,22 @@ export class SessionHub {
     message: Extract<ClientMessage, { type: "session.start" }>,
     send: Send,
   ): LiveSession {
+    if (this.sessions.size >= 200) {
+      send({ type: "error", message: "Too many coaching sessions", code: "session_limit" });
+      return {
+        id: "",
+        clientType: message.clientType,
+        mode: message.mode,
+        state: message.state,
+        demoIndex: 0,
+        demoStatus: "idle",
+        consentAcknowledged: false,
+        paused: false,
+        muted: false,
+        noCount: 0,
+        send,
+      };
+    }
     const demo = message.demoId ? getDemoScenario(message.demoId) : undefined;
     const state = demo?.state ?? message.state;
     const session: LiveSession = {

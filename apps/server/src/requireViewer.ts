@@ -1,10 +1,9 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Request, Response, NextFunction } from "express";
+import { canEditPlaybooks, type ViewerIdentity } from "./access.js";
 
-type IdentityResult = { verified: boolean };
-
-let identityModule: Promise<{ getIdentity: (request: Request) => Promise<IdentityResult> }> | undefined;
+let identityModule: Promise<{ getIdentity: (request: Request) => Promise<ViewerIdentity> }> | undefined;
 
 function loadIdentity() {
   const candidates = [
@@ -16,7 +15,7 @@ function loadIdentity() {
     for (const candidate of candidates) {
       try {
         return (await import(pathToFileURL(candidate).href)) as {
-          getIdentity: (request: Request) => Promise<IdentityResult>;
+          getIdentity: (request: Request) => Promise<ViewerIdentity>;
         };
       } catch (error) {
         lastError = error;
@@ -33,6 +32,10 @@ export async function requireViewer(req: Request, res: Response, next: NextFunct
     const identity = await getIdentity(req);
     if (!identity.verified) {
       res.status(401).json({ error: "Sign in to edit playbooks." });
+      return;
+    }
+    if (!canEditPlaybooks(identity)) {
+      res.status(403).json({ error: "Only the team can edit playbooks." });
       return;
     }
     next();

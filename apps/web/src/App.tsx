@@ -466,6 +466,10 @@ function PlaybookManager() {
       setFeedback("Sign in to save playbooks.");
       return;
     }
+    if (res.status === 403) {
+      setFeedback("Only the team can edit playbooks.");
+      return;
+    }
     if (!res.ok) {
       setFeedback("Save failed.");
       return;

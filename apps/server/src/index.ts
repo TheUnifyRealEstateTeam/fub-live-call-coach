@@ -11,6 +11,7 @@ import { DEMO_SCENARIOS } from "./demoScripts.js";
 import { HttpCoach } from "./httpCoach.js";
 import { PlaybookStore } from "./playbookStore.js";
 import { SessionHub } from "./sessionHub.js";
+import { corsOriginAllowed } from "./access.js";
 import { requireViewer } from "./requireViewer.js";
 import { parsePlaybookInput } from "./validate.js";
 import { zipDirectory } from "./zipDir.js";
@@ -24,8 +25,45 @@ export async function createApp(store = new PlaybookStore()) {
   const hub = new SessionHub(store);
   const httpCoach = new HttpCoach(hub);
 
-  app.use(cors());
-  app.use(express.json({ limit: "1mb" }));
+  app.use(
+    cors({
+      origin(origin, callback) {
+        callback(null, corsOriginAllowed(origin, undefined));
+      },
+    }),
+  );
+  app.use(express.json({ limit: "32kb" }));
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && !corsOriginAllowed(origin, req.headers.host)) {
+      res.status(403).json({ error: "Origin not allowed" });
+      return;
+    }
+    next();
+  });
+
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  app.use((req, res, next) => {
+    if (!req.path.startsWith("/api/coach") && !req.path.startsWith("/api/playbooks")) {
+      next();
+      return;
+    }
+    const key = `${req.ip ?? "unknown"}:${req.path.startsWith("/api/playbooks") ? "playbooks" : "coach"}`;
+    const now = Date.now();
+    const current = hits.get(key);
+    if (!current || current.resetAt < now) {
+      hits.set(key, { count: 1, resetAt: now + 60_000 });
+      next();
+      return;
+    }
+    current.count += 1;
+    const limit = req.path.startsWith("/api/playbooks") && req.method !== "GET" ? 30 : 120;
+    if (current.count > limit) {
+      res.status(429).json({ error: "Too many requests" });
+      return;
+    }
+    next();
+  });
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -77,6 +115,10 @@ export async function createApp(store = new PlaybookStore()) {
     } catch (error) {
       if (error instanceof Error && error.message === "duplicate_playbook_id") {
         res.status(409).json({ error: "A playbook with that id already exists" });
+        return;
+      }
+      if (error instanceof Error && error.message === "playbook_limit") {
+        res.status(409).json({ error: "Playbook limit reached" });
         return;
       }
       res.status(500).json({ error: "Could not save playbook" });
@@ -204,7 +246,12 @@ export async function createApp(store = new PlaybookStore()) {
   const server = createServer(app);
   const wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: 16 * 1024 });
 
-  wss.on("connection", (socket) => {
+  wss.on("connection", (socket, req) => {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && !corsOriginAllowed(origin, req.headers.host)) {
+      socket.close();
+      return;
+    }
     let sessionId: string | undefined;
     const send = (message: unknown) => {
       if (socket.readyState === socket.OPEN) {
