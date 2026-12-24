@@ -157,8 +157,13 @@ export class SessionHub {
   }
 
   async eventsFor(sessionId: string): Promise<ServerMessage[] | null> {
-    const stored = this.sessions.get(sessionId) ?? (await loadSession(sessionId));
-    return stored ? stored.events : null;
+    const stored = await loadSession(sessionId);
+    if (stored) {
+      this.cacheStored(stored);
+      return stored.events ?? [];
+    }
+    const cached = this.sessions.get(sessionId);
+    return cached ? cached.events : null;
   }
 
   disconnect(sessionId?: string): void {
@@ -376,6 +381,7 @@ export class SessionHub {
     const utterance = demo.utterances[session.demoIndex];
     session.demoIndex += 1;
     session.lastDemoAt = Date.now();
+    await this.persist(session);
     await this.ingest(session.id, utterance.text, utterance.speaker, true, session.send, {
       demoTimers: session.demoTimers,
       allowPaidAi: session.allowPaidAi,
@@ -417,7 +423,7 @@ export class SessionHub {
   }
 
   private async stopSession(sessionId: string, send: Send, notify: boolean): Promise<void> {
-    const session = this.sessions.get(sessionId) ?? (await this.hydrate(sessionId, send, {}));
+    const session = await this.resolveSession(sessionId, send, {});
     if (!session) return;
     this.clearTimer(session);
     if (notify) {
@@ -428,7 +434,7 @@ export class SessionHub {
   }
 
   private async requireSession(sessionId: string, send: Send, options: HandleOptions): Promise<LiveSession | null> {
-    const session = this.sessions.get(sessionId) ?? (await this.hydrate(sessionId, send, options));
+    const session = await this.resolveSession(sessionId, send, options);
     if (!session) {
       send({ type: "error", message: "Unknown session" });
       return null;
@@ -442,12 +448,43 @@ export class SessionHub {
     return session;
   }
 
-  private async hydrate(sessionId: string, send: Send, options: HandleOptions): Promise<LiveSession | null> {
+  private async resolveSession(sessionId: string, send: Send, options: HandleOptions): Promise<LiveSession | null> {
     const stored = await loadSession(sessionId);
-    if (!stored) return null;
+    if (stored) return this.applyStored(stored, send, options);
+    return this.sessions.get(sessionId) ?? null;
+  }
+
+  private applyStored(stored: StoredSession, send: Send, options: HandleOptions): LiveSession {
+    const existing = this.sessions.get(stored.id);
+    if (existing) {
+      this.copyStored(existing, stored);
+      return existing;
+    }
     const session = this.wrap(stored, send, options);
     this.sessions.set(session.id, session);
     return session;
+  }
+
+  private cacheStored(stored: StoredSession): void {
+    const existing = this.sessions.get(stored.id);
+    if (existing) this.copyStored(existing, stored);
+  }
+
+  private copyStored(session: LiveSession, stored: StoredSession): void {
+    session.clientType = stored.clientType;
+    session.mode = stored.mode;
+    session.state = stored.state;
+    session.contactName = stored.contactName;
+    session.demoId = stored.demoId;
+    session.demoIndex = stored.demoIndex;
+    session.demoStatus = stored.demoStatus;
+    session.consentAcknowledged = stored.consentAcknowledged;
+    session.paused = stored.paused;
+    session.muted = stored.muted;
+    session.noCount = stored.noCount;
+    session.lastDemoAt = stored.lastDemoAt;
+    session.createdAt = stored.createdAt;
+    session.events = stored.events ?? [];
   }
 
   private wrap(stored: StoredSession, send: Send, options: HandleOptions): LiveSession {
