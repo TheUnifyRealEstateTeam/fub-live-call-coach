@@ -100,7 +100,7 @@ export class CoachClient {
       this.cursor = 0;
       for (const event of data.events) this.handler(event);
       this.cursor = data.events.length;
-      this.startPolling();
+      if (message.mode === "demo") this.startPolling();
       return;
     }
     const sessionId = "sessionId" in message ? message.sessionId : this.sessionId;
@@ -112,7 +112,10 @@ export class CoachClient {
       body: JSON.stringify({ ...message, sessionId }),
     });
     if (!response.ok) throw new Error("The coaching server did not accept that action.");
-    await this.pull(sessionId);
+    const data = (await response.json()) as { events?: ServerMessage[] };
+    const events = data.events ?? [];
+    for (const event of events) this.handler(event);
+    this.cursor += events.length;
   }
 
   close() {
