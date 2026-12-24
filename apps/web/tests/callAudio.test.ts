@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CHUNK_MS,
   DISPLAY_MEDIA_OPTIONS,
   SILENCE_PEAK,
   SILENCE_RMS,
@@ -339,6 +340,21 @@ describe("FUB panel transcribe errors", () => {
     const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/FubPanel.tsx"), "utf8");
     expect(source).toContain('setError("Could not transcribe that audio clip.")');
     expect(source).toContain('current === "Could not transcribe that audio clip." ? "" : current');
+  });
+});
+
+describe("live call chunk cadence", () => {
+  it("uploads speech chunks every 4 seconds while keeping the level meter independent", () => {
+    expect(CHUNK_MS).toBe(4000);
+    const audio = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/callAudio.ts"), "utf8");
+    expect(audio).toContain("export const CHUNK_MS = 4000");
+    expect(audio).toContain("requestAnimationFrame(tick)");
+    const panel = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/FubPanel.tsx"), "utf8");
+    expect(panel).toContain('"live-audio"');
+    expect(panel).toContain("shouldReplaceCoachingCard");
+    const sayCard = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/SayCard.tsx"), "utf8");
+    expect(sayCard).toContain("Pinned");
+    expect(sayCard).toContain("Hold");
   });
 });
 

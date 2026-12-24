@@ -224,6 +224,7 @@ function LiveCoach() {
           text,
           speaker: "unknown",
           isFinal: result.isFinal,
+          source: "live-audio",
         }),
       );
     };

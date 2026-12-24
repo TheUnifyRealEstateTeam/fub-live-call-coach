@@ -1,4 +1,4 @@
-import type { ClientType, DemoScenario, ServerMessage, SessionMode, UsState } from "@unify/shared";
+import type { ClientType, CoachingCard, DemoScenario, ServerMessage, SessionMode, UsState } from "@unify/shared";
 import { sql } from "./db.js";
 import { getDemoScenario } from "./demoScripts.js";
 
@@ -18,6 +18,7 @@ export interface StoredSession {
   lastDemoAt: number;
   createdAt: number;
   events: ServerMessage[];
+  latestCard?: CoachingCard;
 }
 
 const MAX_EVENTS = 200;

@@ -186,6 +186,7 @@ export type ClientMessage =
       text: string;
       speaker?: "isa" | "lead" | "unknown";
       isFinal?: boolean;
+      source?: "live-audio" | "manual";
     }
   | {
       type: "demo.control";
@@ -229,6 +230,7 @@ export type ServerMessage =
   | {
       type: "coaching.card";
       card: CoachingCard;
+      source?: "live-audio" | "manual";
     }
   | {
       type: "demo.status";
@@ -258,6 +260,18 @@ export {
   readRawQueryParam,
   type FubLeadContext,
 } from "./fubContext.js";
+
+export {
+  GENERIC_CARD_HOLD_MS,
+  SPECIFIC_CARD_HOLD_MS,
+  cardHoldMs,
+  isComplianceCoachingCard,
+  isGenericCoachingCard,
+  isSpecificCoachingCard,
+  latestCoachingCardFromEvents,
+  shouldReplaceCoachingCard,
+  type CoachInputSource,
+} from "./cardHold.js";
 
 export const PROTOCOL_VERSION = 1 as const;
 

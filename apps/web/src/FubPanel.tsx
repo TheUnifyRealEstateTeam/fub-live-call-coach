@@ -3,9 +3,11 @@ import {
   decodeFubQueryValue,
   parseFubPanelSearch,
   readRawQueryParam,
+  type CoachInputSource,
   type CoachingCard,
   type ServerMessage,
   type UsState,
+  shouldReplaceCoachingCard,
 } from "@unify/shared";
 import { CoachClient, getCoachSessionToken, restoreCoachSessionTokenFromHash, setCoachSessionToken } from "./coachClient";
 import {
@@ -102,6 +104,7 @@ export function FubPanel() {
   const [transcription, setTranscription] = useState(false);
   const [verified, setVerified] = useState(false);
   const [levels, setLevels] = useState<number[]>(EMPTY_BARS);
+  const [pinned, setPinned] = useState(false);
   const [showUnlock, setShowUnlock] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlocking, setUnlocking] = useState(false);
@@ -113,6 +116,8 @@ export function FubPanel() {
   const captureModeRef = useRef<CaptureMode>("mic");
   const ackedRef = useRef(state !== "PA");
   const transcriptionRef = useRef(false);
+  const cardRef = useRef<CoachingCard | null>(null);
+  const pinnedRef = useRef(false);
 
   async function refreshStatus() {
     const token = getCoachSessionToken();
@@ -165,9 +170,23 @@ export function FubPanel() {
     };
   }, [popout]);
 
+  function applyCard(next: CoachingCard, source: CoachInputSource = "manual") {
+    if (
+      !shouldReplaceCoachingCard(cardRef.current, next, {
+        source,
+        pinned: pinnedRef.current,
+        now: Date.now(),
+      })
+    ) {
+      return;
+    }
+    cardRef.current = next;
+    setCard(next);
+  }
+
   function onMessage(message: ServerMessage) {
     if (message.type === "session.started") sessionRef.current = message.sessionId;
-    if (message.type === "coaching.card") setCard(message.card);
+    if (message.type === "coaching.card") applyCard(message.card, message.source ?? "manual");
     if (message.type === "demo.status") setStatus(message.status === "playing" ? "Listening..." : message.status);
     if (message.type === "error") setError(message.message);
     if (message.type === "session.ended") {
@@ -219,7 +238,10 @@ export function FubPanel() {
     }
     setError("");
     setMicBlocked(false);
+    cardRef.current = null;
     setCard(null);
+    pinnedRef.current = false;
+    setPinned(false);
     sessionRef.current = null;
     stopCapture();
     try {
@@ -297,7 +319,7 @@ export function FubPanel() {
     const recognition = startResilientSpeech({
       isActive: () => listeningRef.current,
       onPhrase: (text) => {
-        void sendLine(text, "lead");
+        void sendLine(text, "lead", "live-audio");
       },
       onBlocked: (event) => {
         if (isMicBlockedError(event)) handleMicBlocked();
@@ -379,7 +401,7 @@ export function FubPanel() {
       if (!response.ok) return;
       const data = (await response.json()) as { text?: string };
       setError((current) => (current === "Could not transcribe that audio clip." ? "" : current));
-      if (data.text) await sendLine(data.text, speaker);
+      if (data.text) await sendLine(data.text, speaker, "live-audio");
     } catch {
       if (!recognitionRef.current && captureModeRef.current === "mic") startSpeechFallback();
     }
@@ -404,7 +426,11 @@ export function FubPanel() {
     return sessionId;
   }
 
-  async function sendLine(text: string, speaker: "lead" | "unknown" = "lead") {
+  async function sendLine(
+    text: string,
+    speaker: "lead" | "unknown" = "lead",
+    source: CoachInputSource = "manual",
+  ) {
     try {
       const sessionId = await ensureSession();
       if (!sessionId) {
@@ -417,6 +443,7 @@ export function FubPanel() {
         text,
         speaker,
         isFinal: true,
+        source,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not coach that line.");
@@ -513,7 +540,14 @@ export function FubPanel() {
         )}
       </p>
       {error && <p className="error">{error}</p>}
-      <SayCard card={card} />
+      <SayCard
+        card={card}
+        pinned={pinned}
+        onTogglePin={() => {
+          pinnedRef.current = !pinnedRef.current;
+          setPinned(pinnedRef.current);
+        }}
+      />
       <div className="quick always">
         {QUICK_OBJECTIONS.map((item) => (
           <button key={item.label} onClick={() => void sendLine(item.line)}>

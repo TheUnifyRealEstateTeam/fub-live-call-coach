@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import type {
   ClientMessage,
   ClientType,
+  CoachInputSource,
   PostCallChecklist,
   ServerMessage,
   SessionMode,
   TranscriptLine,
   UsState,
 } from "@unify/shared";
-import { isClientType } from "@unify/shared";
+import { isClientType, latestCoachingCardFromEvents, shouldReplaceCoachingCard } from "@unify/shared";
 import { evaluateUtterance } from "./coaching.js";
 import { getConsentStatus, requiresConsentAcknowledgement } from "./consent.js";
 import { getDemoScenario } from "./demoScripts.js";
@@ -123,7 +124,15 @@ export class SessionHub {
           return currentSessionId;
         }
         try {
-          await this.ingest(message.sessionId, text, message.speaker ?? "unknown", message.isFinal !== false, send, options);
+          await this.ingest(
+            message.sessionId,
+            text,
+            message.speaker ?? "unknown",
+            message.isFinal !== false,
+            send,
+            options,
+            message.source === "live-audio" ? "live-audio" : "manual",
+          );
         } catch {
           send({ type: "error", message: "Could not coach that line" });
         }
@@ -269,6 +278,7 @@ export class SessionHub {
     isFinal: boolean,
     send: Send,
     options: HandleOptions,
+    source: CoachInputSource = "manual",
   ): Promise<void> {
     const session = await this.requireSession(sessionId, send, options);
     if (!session) return;
@@ -310,7 +320,16 @@ export class SessionHub {
       Boolean(options.allowPaidAi),
       recentTranscriptLines(session.events),
     );
-    session.send({ type: "coaching.card", card });
+    const current = session.latestCard ?? latestCoachingCardFromEvents(session.events);
+    if (
+      source === "live-audio" &&
+      !shouldReplaceCoachingCard(current, card, { source, now: Date.now() })
+    ) {
+      await this.persist(session);
+      return;
+    }
+    session.latestCard = card;
+    session.send({ type: "coaching.card", card, source });
     await this.persist(session);
   }
 
@@ -498,6 +517,7 @@ export class SessionHub {
     session.lastDemoAt = stored.lastDemoAt;
     session.createdAt = stored.createdAt;
     session.events = stored.events ?? [];
+    session.latestCard = stored.latestCard ?? latestCoachingCardFromEvents(session.events) ?? undefined;
   }
 
   private wrap(stored: StoredSession, send: Send, options: HandleOptions): LiveSession {

@@ -8,7 +8,7 @@ export interface SpeechSession {
   stop: () => void;
 }
 
-export const CHUNK_MS = 2500;
+export const CHUNK_MS = 4000;
 export const TARGET_SAMPLE_RATE = 16000;
 export const SILENCE_RMS = 0.002;
 export const SILENCE_PEAK = 0.006;
