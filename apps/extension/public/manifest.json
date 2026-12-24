@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Unify Live Call Coach",
+  "version": "1.0.0",
+  "description": "Real-time ISA coaching side panel for Follow Up Boss. Unify Real Estate Team, brokered by eXp Realty.",
+  "action": {
+    "default_title": "Unify Live Call Coach"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "permissions": ["sidePanel", "tabCapture", "storage", "activeTab", "offscreen", "tabs"],
+  "host_permissions": [
+    "https://*.followupboss.com/*",
+    "http://127.0.0.1:8787/*",
+    "http://localhost:8787/*",
+    "https://unify-call-coach.apps.grok.bot/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://*.followupboss.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
