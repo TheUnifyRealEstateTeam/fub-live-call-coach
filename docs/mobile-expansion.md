@@ -47,7 +47,7 @@ The coaching brain lives on the shared Node server. Web, Chrome, mobile, and tel
 
 ## Twilio Media Streams
 
-- A small worker accepts Twilio's bidirectional stream, runs ASR (optional `DEEPGRAM_API_KEY`), and opens `/ws` with `clientType: "twilio-stream"`.
+- A small worker accepts Twilio's bidirectional stream, turns speech into text, and opens `/ws` with `clientType: "twilio-stream"`.
 - Map Twilio call SID to `sessionId`.
 - Apply the same PA consent gate before forwarding transcripts.
 - Never quote valuation or commission in any automated prompt; coaching cards already refer those questions to the assigned agent.

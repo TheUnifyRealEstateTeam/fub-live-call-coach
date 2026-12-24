@@ -69,11 +69,6 @@ export async function createApp(store = new PlaybookStore()) {
     res.json({
       ok: true,
       service: "unify-live-call-coach",
-      optionalKeys: {
-        deepgram: Boolean(process.env.DEEPGRAM_API_KEY),
-        openai: Boolean(process.env.OPENAI_API_KEY),
-        anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
-      },
     });
   });
 

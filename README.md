@@ -20,7 +20,7 @@ npm start
 
 Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Health: `/health`.
 
-Demo Mode, Live Mic Mode, and the Follow Up Boss side panel work with **zero API keys**. The extension reads the open Follow Up Boss contact from the page. Optional env vars only: `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
+Demo Mode, Live Mic Mode, and the Follow Up Boss side panel work with **zero API keys**. The extension reads the open Follow Up Boss contact from the page. Coaching uses the saved playbooks only.
 
 ## Chrome extension
 
