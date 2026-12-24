@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Playbook } from "@unify/shared";
 import { sql } from "./db.js";
 import { sanitizePlaybook } from "./guardrails.js";
+import { insertMissingSeedPlaybooks, mergeMissingSeedPlaybooks } from "./seedMerge.js";
 import { SEED_PLAYBOOKS } from "./seedPlaybooks.js";
 
 export class PlaybookStore {
@@ -16,7 +17,9 @@ export class PlaybookStore {
         const raw = await readFile(this.filePath, "utf8");
         const parsed = JSON.parse(raw) as Playbook[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          this.playbooks = parsed.map(sanitizePlaybook);
+          const existing = parsed.map(sanitizePlaybook);
+          this.playbooks = mergeMissingSeedPlaybooks(existing);
+          if (this.playbooks.length !== existing.length) await this.persist();
           return this.list();
         }
       } catch {
@@ -27,13 +30,9 @@ export class PlaybookStore {
       return this.list();
     }
 
+    await insertMissingSeedPlaybooks();
     const rows = await sql<{ payload: Playbook }>("select payload from playbooks");
-    if (rows.length > 0) {
-      this.playbooks = rows.map((row) => sanitizePlaybook(row.payload));
-      return this.list();
-    }
-    this.playbooks = SEED_PLAYBOOKS.map(sanitizePlaybook);
-    await this.persist();
+    this.playbooks = rows.map((row) => sanitizePlaybook(row.payload));
     return this.list();
   }
 

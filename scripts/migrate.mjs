@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,6 +35,32 @@ try {
       throw error;
     }
   }
+  await insertMissingSeedPlaybooks(client);
 } finally {
   await client.end();
+}
+
+async function insertMissingSeedPlaybooks(client) {
+  const distSeeds = path.join(root, "apps/server/dist/seedPlaybooks.js");
+  const distGuard = path.join(root, "apps/server/dist/guardrails.js");
+  let seeds;
+  let sanitizePlaybook = (playbook) => playbook;
+  try {
+    seeds = (await import(pathToFileURL(distSeeds).href)).SEED_PLAYBOOKS;
+    sanitizePlaybook = (await import(pathToFileURL(distGuard).href)).sanitizePlaybook ?? sanitizePlaybook;
+  } catch {
+    console.log("migrate: seed playbooks are not built yet");
+    return;
+  }
+  if (!Array.isArray(seeds) || seeds.length === 0) return;
+  let inserted = 0;
+  for (const playbook of seeds) {
+    const result = await client.query(
+      `insert into playbooks (id, payload, updated_at) values ($1, $2::jsonb, now())
+       on conflict (id) do nothing`,
+      [playbook.id, JSON.stringify(sanitizePlaybook(playbook))],
+    );
+    inserted += result.rowCount ?? 0;
+  }
+  if (inserted > 0) console.log(`migrate: inserted ${inserted} missing seed playbooks`);
 }

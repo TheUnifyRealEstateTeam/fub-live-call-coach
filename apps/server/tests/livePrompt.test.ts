@@ -19,6 +19,14 @@ describe("short live prompts", () => {
     expect(dnc.badge).toBe("red");
     expect(dnc.sayLine).toContain("will not call again");
     expect(withLivePrompt({ ...dnc, responses: ["Hi, this is [Your Name] with Unify."] }).sayLine).not.toContain("[");
+    expect(
+      withLivePrompt({
+        ...dnc,
+        category: "buyer-agent",
+        complianceAction: "none",
+        responses: ["That's great, everybody knows a real estate agent. So tell me, what brings you to [Area]?"],
+      }).sayLine,
+    ).not.toContain("[");
 
     const signed = withLivePrompt(
       evaluateUtterance("We already signed with an agent and the house is currently listed", SEED_PLAYBOOKS, {

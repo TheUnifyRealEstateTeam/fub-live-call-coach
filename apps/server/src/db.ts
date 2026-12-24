@@ -61,6 +61,8 @@ export async function ensureSchema(): Promise<void> {
 async function applySchema(): Promise<void> {
   if (databaseUrl === "") {
     await sql("select 1");
+    const { insertMissingSeedPlaybooks } = await import("./seedMerge.js");
+    await insertMissingSeedPlaybooks();
     return;
   }
   cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
@@ -83,6 +85,8 @@ async function applySchema(): Promise<void> {
         throw error;
       }
     }
+    const { insertMissingSeedPlaybooks } = await import("./seedMerge.js");
+    await insertMissingSeedPlaybooks();
   } finally {
     client.release();
   }

@@ -30,5 +30,13 @@ describe("Follow Up Boss panel page", () => {
     expect(csp).toContain("script-src 'self' https://eia.followupboss.com");
     expect(csp).toContain("frame-ancestors 'self' https://*.followupboss.com https://app.followupboss.com");
     expect(response.headers.get("x-frame-options")).toBeNull();
+
+    const status = await fetch(`http://127.0.0.1:${address.port}/api/coach/status`);
+    expect(status.ok).toBe(true);
+    const payload = (await status.json()) as Record<string, unknown>;
+    expect(payload.mode).toBe("saved-scripts");
+    expect(payload.aiRefinement).toBe(false);
+    expect(JSON.stringify(payload).toLowerCase()).not.toContain("api_key");
+    expect(JSON.stringify(payload).toLowerCase()).not.toContain("secret");
   });
 });

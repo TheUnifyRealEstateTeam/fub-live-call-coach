@@ -82,12 +82,40 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color:
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #5c6b7e; display: inline-block; }
 .dot.on { background: #3dd68c; }
 .fub-embed { max-width: 320px; margin: 0 auto; padding: 10px; }
+.fub-embed.popout { max-width: 360px; }
 .fub-embed header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .pill { font-size: 12px; color: var(--gold); }
+.mode-pill {
+  display: inline-block;
+  margin: 8px 0 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+.mode-pill.ai { color: var(--green); border-color: #2f6d4e; }
 .wide { width: 100%; margin-top: 10px; }
 .consent-check { flex-direction: row; align-items: center; margin-top: 8px; }
 .linkish { background: transparent; border: 0; color: var(--gold); padding: 6px 0; }
 .fub-panel-body { background: #07111f; }
+.fub-popout-body { background: #07111f; }
+.mic-banner {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #2a1d0d;
+  border: 1px solid var(--gold);
+  color: #f4e3bf;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.quick.always { margin-top: 10px; }
+.quick.always button { font-size: 12px; padding: 7px 8px; }
+.typed.compact { margin-top: 8px; }
+.typed.compact input { width: 100%; min-width: 0; padding: 8px 10px; font-size: 13px; }
+.fub-embed .say-card, .fub-embed .say-empty { min-height: 108px; }
+.fub-embed .say-line { font-size: 20px; }
 .ok {
   background: #0d2a1c;
   border: 1px solid #3dd68c;

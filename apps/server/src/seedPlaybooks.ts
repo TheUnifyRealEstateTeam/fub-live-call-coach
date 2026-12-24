@@ -1,5 +1,6 @@
 import type { Playbook } from "@unify/shared";
 import { UNIFY_BRAND, UNIFY_PHONE } from "./brand.js";
+import { HELP_SITE_PLAYBOOKS } from "./helpSitePlaybooks.js";
 
 const now = () => new Date().toISOString();
 
@@ -11,7 +12,7 @@ function pb(partial: Omit<Playbook, "updatedAt" | "enabled"> & { enabled?: boole
   };
 }
 
-export const SEED_PLAYBOOKS: Playbook[] = [
+export const CORE_SEED_PLAYBOOKS: Playbook[] = [
   pb({
     id: "fw-mulrenin",
     kind: "framework",
@@ -660,3 +661,5 @@ export const SEED_PLAYBOOKS: Playbook[] = [
     priority: 5,
   }),
 ];
+
+export const SEED_PLAYBOOKS: Playbook[] = [...CORE_SEED_PLAYBOOKS, ...HELP_SITE_PLAYBOOKS];

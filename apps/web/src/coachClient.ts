@@ -2,25 +2,56 @@ import type { ClientMessage, ServerMessage } from "@unify/shared";
 
 type Handler = (message: ServerMessage) => void;
 
+const TOKEN_KEY = "unify-coach-session";
+
 let sessionToken = "";
 
 export function setCoachSessionToken(token: string) {
   sessionToken = token;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Ignore storage failures in locked-down iframes.
+  }
 }
 
 export function getCoachSessionToken() {
+  if (sessionToken) return sessionToken;
+  try {
+    sessionToken = localStorage.getItem(TOKEN_KEY) ?? "";
+  } catch {
+    sessionToken = "";
+  }
   return sessionToken;
+}
+
+export function restoreCoachSessionTokenFromHash() {
+  const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash;
+  const params = new URLSearchParams(hash);
+  const token = params.get("session") ?? "";
+  if (token) setCoachSessionToken(token);
+  return getCoachSessionToken();
 }
 
 function coachHeaders(): HeadersInit {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (sessionToken) headers["X-Unify-Session"] = sessionToken;
+  const token = getCoachSessionToken();
+  if (token) headers["X-Unify-Session"] = token;
   return headers;
 }
 
 function wsUrl() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws`;
+}
+
+/** Vercel and other HTTPS hosts do not expose `/ws`; skip the failed handshake. */
+export function preferHttpCoach(): boolean {
+  if (typeof location === "undefined") return true;
+  if (location.protocol === "https:") return true;
+  const host = location.hostname.toLowerCase();
+  return host === "vercel.app" || host.endsWith(".vercel.app");
 }
 
 export class CoachClient {
@@ -37,6 +68,10 @@ export class CoachClient {
 
   async connect(): Promise<void> {
     if (this.mode) return;
+    if (preferHttpCoach()) {
+      this.mode = "http";
+      return;
+    }
     try {
       await this.openSocket();
       this.mode = "ws";
@@ -122,9 +157,10 @@ export class CoachClient {
   }
 
   private async pull(sessionId: string) {
+    const token = getCoachSessionToken();
     const response = await fetch(`/api/coach/${sessionId}/events?after=${this.cursor}`, {
       credentials: "include",
-      headers: sessionToken ? { "X-Unify-Session": sessionToken } : undefined,
+      headers: token ? { "X-Unify-Session": token } : undefined,
     });
     if (!response.ok) return;
     const data = (await response.json()) as { events: ServerMessage[] };
